@@ -1,0 +1,269 @@
+mod markdown;
+
+import ( std.io )
+
+/**
+ * Tokens to HTML. Every token kind has a rule; a kind without one is written as its tag with its attributes. The
+ * rules can be replaced one by one, as markdown-it's renderer.rules can:
+ *
+ *     r := new html_renderer(options);
+ *     r.rule("strong_open") { "<b>" };
+ *     r.rule("strong_close") { "</b>" };
+ *     r.rule("link_open") { it.default_html() + "" };     // the block gets a `rendering`: the token, its neighbours, the helpers
+ *     html := r.render(tokens);
+ *
+ * A rule is a block from `rendering` to the HTML of that one token. `rendering.token` is the token, `tokens` and
+ * `index` its place in the stream, `attributes()` the attributes as text, `default_html()` what the built-in rule
+ * would write, `inline_as_text()` the plain text of an image's alt.
+ */
+class html_renderer {
+    private options : markdown_options;
+    private rules : hash_map<string, (rendering)(string)> = new hash_map<string, (rendering)(string)>();
+
+    html_renderer(options: markdown_options) {
+        self->options = options;
+    }
+
+    /** the options the renderer writes for */
+    def settings() : markdown_options {
+        return options;
+    }
+
+    /** from now on the tokens of `kind` are written by `block` */
+    def rule(kind: string, block: (rendering)(string)) : self {
+        rules.put(kind, block);
+        return self;
+    }
+
+    /** the HTML of a token stream */
+    def render(tokens: list<token>) : string {
+        out := new string_builder("");
+        for(i : _int64 = 0; i < tokens.size(); i++) {
+            t := tokens.at(i);
+            if(t.kind == "inline") {
+                out.append(render_inline(t.children!!));
+            } else {
+                out.append(render_one(tokens, i));
+            }
+        }
+        return out.build();
+    }
+
+    /** the HTML of the children of an inline token */
+    def render_inline(tokens: list<token>) : string {
+        out := new string_builder("");
+        for(i : _int64 = 0; i < tokens.size(); i++) {
+            out.append(render_one(tokens, i));
+        }
+        return out.build();
+    }
+
+    /** one token: its own rule when there is one, else the built-in one */
+    def render_one(tokens: list<token>, index: _int64) : string {
+        kind := tokens.at(index).kind;
+        custom := rules.at(kind);
+        if(custom != null) {
+            block : (rendering)(string) = custom!!;
+            return block(new rendering(self, tokens, index));
+        }
+        return default_html(tokens, index);
+    }
+
+    /** what the built-in rule writes for token `index` */
+    def default_html(tokens: list<token>, index: _int64) : string {
+        t := tokens.at(index);
+        kind := t.kind;
+        if(kind == "text") { return chars.escape_html(t.content); }
+        if(kind == "code_inline") { return "<code" + render_attributes(t) + ">" + chars.escape_html(t.content) + "</code>"; }
+        if(kind == "code_block") { return "<pre" + render_attributes(t) + "><code>" + chars.escape_html(t.content) + "</code></pre>\n"; }
+        if(kind == "fence") { return render_fence(t); }
+        if(kind == "image") { return render_image(tokens, index); }
+        if(kind == "hardbreak") { return options.xhtml_out ? "<br />\n" : "<br>\n"; }
+        if(kind == "softbreak") { return options.hard_breaks ? (options.xhtml_out ? "<br />\n" : "<br>\n") : "\n"; }
+        if(kind == "html_block" || kind == "html_inline") { return t.content; }
+        if(kind == "footnote_ref") { return render_footnote_ref(t); }
+        if(kind == "footnote_block_open") {
+            rule_line : string = options.xhtml_out ? "<hr class=\"footnotes-sep\" />\n" : "<hr class=\"footnotes-sep\">\n";
+            return rule_line + "<section class=\"footnotes\">\n<ol class=\"footnotes-list\">\n";
+        }
+        if(kind == "footnote_block_close") { return "</ol>\n</section>\n"; }
+        if(kind == "footnote_open") { return "<li id=\"fn" + footnote_id(t, true) + "\" class=\"footnote-item\">"; }
+        if(kind == "footnote_close") { return "</li>\n"; }
+        if(kind == "footnote_anchor") { return " <a href=\"#fnref" + footnote_id(t, true) + "\" class=\"footnote-backref\">" + back_arrow() + "</a>"; }
+        return render_token(tokens, index);
+    }
+
+    /** the attributes of `t` as ` name="value"` pairs */
+    def render_attributes(t: token) : string {
+        if(t.attribute_count() == 0) { return ""; }
+        out := new string_builder("");
+        for(i : _int64 = 0; i < t.attribute_count(); i++) {
+            out.append(" " + chars.escape_html(t.attribute_name(i)) + "=\"" + chars.escape_html(t.attribute_value(i)) + "\"");
+        }
+        return out.build();
+    }
+
+    /** the tag of token `index` with its attributes, and the line ends between blocks */
+    def render_token(tokens: list<token>, index: _int64) : string {
+        t := tokens.at(index);
+        if(t.hidden) { return ""; }
+        out := new string_builder("");
+        // a line end between a hidden paragraph's end and the block that follows it
+        prev : _int64 = index - 1;
+        while(prev >= 0 && tokens.at(prev).hidden && tokens.at(prev).nesting == 0) { prev--; }
+        if(t.block && t.nesting != -1 && prev >= 0 && tokens.at(prev).hidden && tokens.at(prev).nesting == -1) {
+            out.append("\n");
+        }
+        out.append(t.nesting == -1 ? "</" : "<");
+        out.append(t.tag);
+        out.append(render_attributes(t));
+        if(t.nesting == 0 && options.xhtml_out) { out.append(" /"); }
+        need_lf : bool = false;
+        if(t.block) {
+            need_lf = true;
+            if(t.nesting == 1) {
+                next : _int64 = index + 1;
+                while(next < tokens.size() && tokens.at(next).hidden && tokens.at(next).nesting == 0) { next++; }
+                if(next < tokens.size()) {
+                    next_token := tokens.at(next);
+                    if(next_token.kind == "inline" || next_token.hidden) {
+                        // a block with inline content
+                        need_lf = false;
+                    } else if(next_token.nesting == -1 && next_token.tag == t.tag && t.tag != "blockquote") {
+                        // an opening tag followed by its own closing tag: <li></li> (the specification keeps a
+                        // line end inside an empty <blockquote>)
+                        need_lf = false;
+                    }
+                }
+            }
+        }
+        out.append(need_lf ? ">\n" : ">");
+        return out.build();
+    }
+
+    private def render_fence(t: token) : string {
+        info : string = t.info != "" ? chars.js_trim(chars.unescape_all(t.info)) : "";
+        lang_name : string = "";
+        lang_attrs : string = "";
+        if(info != "") {
+            split := split_info(info);
+            lang_name = split.at(0);
+            lang_attrs = split.at(1);
+        }
+        if(options.has_fence_handlers()) {
+            // a handler's HTML stands for the whole block
+            handled := options.handle_fence(t.content, lang_name, info);
+            if(handled != "") { return handled + "\n"; }
+        }
+        highlighted : string = chars.escape_html(t.content);
+        if(info != "") {
+            // the language as a class, added to the token's own attributes without changing the token
+            copy := new token("fence", "code", 0);
+            t.copy_attributes_to(copy);
+            copy.join_attribute("class", options.class_prefix + lang_name);
+            return "<pre><code" + render_attributes(copy) + ">" + highlighted + "</code></pre>\n";
+        }
+        return "<pre><code" + render_attributes(t) + ">" + highlighted + "</code></pre>\n";
+    }
+
+    /** the first word of an info string and the rest after the white space */
+    private static def split_info(info: string) : list<string> {
+        s : _int8[] = info.data!!;
+        n : _int64 = sizeof(s);
+        p : _int64 = 0;
+        while(p < n && !chars.is_js_space(chars.point_at(s, p, n))) { p += chars.width_at(s, p, n); }
+        first := chars.slice(s, 0, p);
+        q : _int64 = p;
+        while(q < n && chars.is_js_space(chars.point_at(s, q, n))) { q += chars.width_at(s, q, n); }
+        result := new list<string>();
+        result.add(first);
+        result.add(chars.slice(s, q, n));
+        return result;
+    }
+
+    private def render_image(tokens: list<token>, index: _int64) : string {
+        t := tokens.at(index);
+        // alt is always written, in its place: it is the alt text as plain words
+        t.set_attribute("alt", inline_as_text(t.children!!));
+        return render_token(tokens, index);
+    }
+
+    /** the words of inline tokens without any markup: what an image's alt holds */
+    def inline_as_text(tokens: list<token>) : string {
+        out := new string_builder("");
+        foreach(t in tokens) {
+            if(t.kind == "text" || t.kind == "code_inline") {
+                out.append(t.content);
+            } else if(t.kind == "image") {
+                out.append(inline_as_text(t.children!!));
+            } else if(t.kind == "html_inline" || t.kind == "html_block") {
+                out.append(t.content);
+            } else if(t.kind == "softbreak" || t.kind == "hardbreak") {
+                out.append("\n");
+            }
+        }
+        return out.build();
+    }
+
+    private static def footnote_id(t: token, with_sub: bool) : string {
+        id := chars.number(t.meta_id + 1);
+        if(with_sub && t.meta_sub_id > 0) { id = id + ":" + chars.number(t.meta_sub_id); }
+        return id;
+    }
+
+    private def render_footnote_ref(t: token) : string {
+        id := chars.number(t.meta_id + 1);
+        caption := "[" + footnote_id(t, true) + "]";
+        return "<sup class=\"footnote-ref\"><a href=\"#fn" + id + "\" id=\"fnref" + footnote_id(t, true) + "\">" + caption + "</a></sup>";
+    }
+
+    /** the arrow "↩" with the text presentation selector, so that it is not drawn as an emoji */
+    private static def back_arrow() : string {
+        return chars.from_point(0x21A9) + chars.from_point(0xFE0E);
+    }
+}
+
+/**
+ * What a renderer rule gets: the token being written, its place in the stream, and the helpers of the renderer.
+ *
+ *     r.rule("heading_open") { "<h" + it.token.tag.substring(1, 2) + " class=\"title\">" };
+ *     r.rule("image") { "<figure>" + it.default_html() + "</figure>" };
+ */
+class rendering {
+    /** the renderer at work */
+    renderer : html_renderer;
+    /** the stream the token is in */
+    tokens : list<token>;
+    /** the place of the token in it */
+    index : _int64;
+    /** the token being written */
+    token : token;
+
+    rendering(renderer: html_renderer, tokens: list<token>, index: _int64) {
+        self->renderer = renderer;
+        self->tokens = tokens;
+        self->index = index;
+        self->token = tokens.at(index);
+    }
+
+    /** what the built-in rule writes for this token */
+    def default_html() : string {
+        return renderer.default_html(tokens, index);
+    }
+
+    /** the token's attributes as ` name="value"` text */
+    def attributes() : string {
+        return renderer.render_attributes(token);
+    }
+
+    /** the plain words of this token's children (an image's alt) */
+    def inline_as_text() : string {
+        if(token.children == null) { return ""; }
+        return renderer.inline_as_text(token.children!!);
+    }
+
+    /** the rendering options */
+    def options() : markdown_options {
+        return renderer.settings();
+    }
+}

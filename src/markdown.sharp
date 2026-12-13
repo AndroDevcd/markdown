@@ -1,0 +1,98 @@
+mod markdown;
+
+import ( std.io )
+
+/**
+ * Markdown in one place: CommonMark text to HTML, or to a tree of blocks and inlines, with the GFM extensions
+ * switched on by the caller.
+ *
+ *     html := markdown.to_html("# Hi\n\nSome *text*.");            // CommonMark alone
+ *
+ *     doc := markdown.parse(text);                                 // the tree
+ *     doc.headings();  doc.links();  doc.text();  doc.to_html();
+ *
+ *     html := markdown.render(text) {                              // with extensions and a fence handler
+ *         tables(); task_lists(); strikethrough(); footnotes();
+ *         on_fence("mermaid") { "<div class=\"diagram\">" + escape(it) + "</div>" };
+ *     };
+ *
+ *     opts := new markdown_options().tables().strikethrough();     // the same, as an object to keep
+ *     html := markdown.render(text, opts);
+ *     doc := markdown.parse(text, opts);
+ *
+ * The HTML is what the CommonMark specification's examples show (raw HTML passes through, `<br />` and `<img />`
+ * close themselves); `html(false)`, `xhtml(false)`, `breaks(true)` and `lang_prefix("")` change that, see
+ * markdown_options. A fence handler gets the code of a ```lang block and answers HTML; that is where a diagram
+ * renderer plugs in. To change how a kind of token is written, use `markdown.renderer(opts).rule(kind) { ... }`
+ * and render the tokens yourself.
+ *
+ * A port of markdown-it (the block and inline rule engine, the renderer, the escaping and link rules), with its
+ * table and strikethrough rules and the footnote and task-list plugins. Java's analogue is commonmark-java /
+ * flexmark, Go's is goldmark, Python's is markdown-it-py.
+ *
+ * Everything is static and holds no state; the parsers are made per call.
+ */
+class markdown {
+    /** the HTML of `text`: CommonMark, no extensions */
+    static def to_html(text: string) : string {
+        return render(text, new markdown_options());
+    }
+
+    /** the HTML of `text` with `options` */
+    static def render(text: string, options: markdown_options) : string {
+        parser := new md_parser(options);
+        return new html_renderer(options).render(parser.parse(text));
+    }
+
+    /** the HTML of `text` with the options the block switches on: `markdown.render(text) { tables(); on_fence("mermaid") { ... } }` */
+    static def render(text: string, setup: ()()) : string {
+        return render(text, options(setup));
+    }
+
+    /** the tree of `text`: CommonMark, no extensions */
+    static def parse(text: string) : document {
+        return parse(text, new markdown_options());
+    }
+
+    /** the tree of `text` with `options` */
+    static def parse(text: string, options: markdown_options) : document {
+        parser := new md_parser(options);
+        return new document(parser.parse(text), new html_renderer(options));
+    }
+
+    /** the tree of `text` with the options the block switches on */
+    static def parse(text: string, setup: ()()) : document {
+        return parse(text, options(setup));
+    }
+
+    /** the token stream of `text` (markdown-it's tokens), CommonMark alone */
+    static def tokens(text: string) : list<token> {
+        return new md_parser(new markdown_options()).parse(text);
+    }
+
+    /** the token stream of `text` with `options` */
+    static def tokens(text: string, options: markdown_options) : list<token> {
+        return new md_parser(options).parse(text);
+    }
+
+    /** the HTML of `text` as inline content alone: no <p> around it */
+    static def to_inline_html(text: string) : string {
+        options := new markdown_options();
+        return new html_renderer(options).render(new md_parser(options).parse_inline(text));
+    }
+
+    /** options filled by a block of the words tables(), task_lists(), strikethrough(), footnotes(), on_fence(...), html(...) ... */
+    static def options(setup: ()()) : markdown_options {
+        return new markdown_options().configure(setup);
+    }
+
+    /** a renderer for `options` whose rules can be changed: `markdown.renderer(opts).rule("strong_open") { "<b>" }` */
+    static def renderer(options: markdown_options) : html_renderer {
+        return new html_renderer(options);
+    }
+
+    /** `text` with & < > " written as character references (for the HTML a fence handler builds) */
+    static def escape(text: string) : string {
+        return chars.escape_html(text);
+    }
+}

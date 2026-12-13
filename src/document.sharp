@@ -1,0 +1,261 @@
+mod markdown;
+
+import ( std.io )
+
+/**
+ * A parsed Markdown text as a tree: the document holds blocks, a paragraph holds inlines, a list holds items. It is
+ * built from the token stream and keeps it, so `to_html()` writes exactly what the renderer writes.
+ *
+ *     doc := markdown.parse("# Title\n\nSee [the site](https://example.org \"Site\").");
+ *     doc.headings().at(0).text();         // "Title"
+ *     doc.headings().at(0).level;          // 1
+ *     doc.links().at(0).href;              // "https://example.org"
+ *     doc.text();                          // "Title\nSee the site."
+ *     doc.to_html();
+ *     doc.root.children.at(1).kind;        // "paragraph"
+ *
+ * Every node is a `node`: `kind` is the token kind without _open ("heading", "paragraph", "bullet_list",
+ * "ordered_list", "list_item", "blockquote", "code_block", "fence", "hr", "html_block", "table", "thead", "tbody",
+ * "tr", "th", "td", "text", "softbreak", "hardbreak", "code_inline", "em", "strong", "s", "link", "image",
+ * "html_inline", "footnote_ref", ...). The attributes markdown-it tokens carry are fields: `level` of a heading,
+ * `info` of a fence, `href` and `title` of a link, `src` and `alt` of an image, `start` of an ordered list,
+ * `tight` of a list, `content` of text and code.
+ *
+ * markdown-it has no tree (it hands out the flat token stream); this is the tree Python-Markdown's and
+ * commonmark.js's users have.
+ */
+class document {
+    /** the top of the tree: kind "document" */
+    root : node;
+    /** the token stream the tree was built from */
+    tokens : list<token>;
+    private renderer : html_renderer;
+
+    document(tokens: list<token>, renderer: html_renderer) {
+        self->tokens = tokens;
+        self->renderer = renderer;
+        root = node.from_tokens(tokens);
+    }
+
+    /** the HTML of the whole document */
+    def to_html() : string {
+        return renderer.render(tokens);
+    }
+
+    /** the headings, in order */
+    def headings() : list<node> {
+        return root.find_all("heading");
+    }
+
+    /** the links, in order (not the images) */
+    def links() : list<node> {
+        return root.find_all("link");
+    }
+
+    /** the images, in order */
+    def images() : list<node> {
+        return root.find_all("image");
+    }
+
+    /** the fenced code blocks, in order */
+    def fences() : list<node> {
+        return root.find_all("fence");
+    }
+
+    /** the plain words of the document: the text of every block, one line each */
+    def text() : string {
+        return root.text();
+    }
+
+    /** every node of kind `kind`, depth first */
+    def find_all(kind: string) : list<node> {
+        return root.find_all(kind);
+    }
+}
+
+/**
+ * One node of the tree a `document` holds: its kind, its children, and the attributes its token carried.
+ * `text()` gives its plain words (links and emphasis flattened, code as it is, a line end between blocks).
+ */
+class node {
+    /** "document", "heading", "paragraph", "link", "text" ... (the token kind without _open) */
+    kind : string;
+    /** the HTML tag, "" for text */
+    tag : string = "";
+    /** the children, in order (empty for a leaf) */
+    children : list<node> = new list<node>();
+    /** the text of a leaf: words, code, raw HTML */
+    content : string = "";
+    /** the heading level 1..6 (0 for other nodes) */
+    level : _int64 = 0;
+    /** the info string of a fence ("js", "mermaid title") */
+    info : string = "";
+    /** where a link points */
+    href : string = "";
+    /** the title of a link or image */
+    title : string = "";
+    /** the source of an image */
+    src : string = "";
+    /** the alt text of an image */
+    alt : string = "";
+    /** the number an ordered list starts with (1 when not written) */
+    start : _int64 = 1;
+    /** a list whose items hold no <p>: true for a tight list */
+    tight : bool = false;
+    /** the markup that made the node: "*", "```", ">", "-" */
+    markup : string = "";
+    /** the normalized reference label of a reference link, "" otherwise */
+    label : string = "";
+    /** the token the node came from (the opening one), null for the document */
+    token : token? = null;
+    /** the first source line (from 0) of a block, or -1 */
+    line_start : _int64 = -1;
+    /** the source line after the last of a block, or -1 */
+    line_end : _int64 = -1;
+
+    node(kind: string) {
+        self->kind = kind;
+    }
+
+    /** the tree of a token stream */
+    static def from_tokens(tokens: list<token>) : node {
+        root := new node("document");
+        stack := new list<node>();
+        stack.add(root);
+        build(tokens, stack);
+        return root;
+    }
+
+    private static def kind_of(t: token) : string {
+        k := t.kind;
+        if(t.nesting == 1 && k.ends_with("_open")) { return io_strings.slice(k, 0, k.size() - 5); }
+        if(t.nesting == -1 && k.ends_with("_close")) { return io_strings.slice(k, 0, k.size() - 6); }
+        return k;
+    }
+
+    private static def build(tokens: list<token>, stack: list<node>) {
+        foreach(t in tokens) {
+            if(t.nesting == -1) {
+                if(stack.size() > 1) {
+                    closed := stack.pop_last();
+                    closed.line_end = t.map_end >= 0 ? t.map_end : closed.line_end;
+                }
+                continue;
+            }
+            if(t.kind == "inline") {
+                // the inline token itself is not a node: its children are the paragraph's
+                if(t.children != null) { build(t.children!!, stack); }
+                continue;
+            }
+            made := new node(kind_of(t));
+            made.fill(t);
+            stack.last().children.add(made);
+            if(t.nesting == 1) {
+                stack.add(made);
+            } else if(t.kind == "image" && t.children != null) {
+                stack.add(made);
+                build(t.children!!, stack);
+                stack.pop_last();
+            }
+        }
+    }
+
+    private def fill(t: token) {
+        token = t;
+        tag = t.tag;
+        content = t.content;
+        info = t.info;
+        markup = t.markup;
+        label = t.meta_label;
+        line_start = t.map_start;
+        line_end = t.map_end;
+        if(t.kind == "heading_open") {
+            level = io_strings.parse_number(io_strings.slice_from(t.tag, 1));
+        }
+        if(t.kind == "link_open") {
+            href = t.attribute("href") ?: "";
+            title = t.attribute("title") ?: "";
+        }
+        if(t.kind == "image") {
+            src = t.attribute("src") ?: "";
+            title = t.attribute("title") ?: "";
+        }
+        if(t.kind == "ordered_list_open") {
+            start = io_strings.parse_number(t.attribute("start") ?: "1");
+        }
+    }
+
+    /** true when a list's items are tight (worked out from the hidden paragraphs, after the tree is built) */
+    def is_tight() : bool {
+        foreach(item in children) {
+            foreach(child in item.children) {
+                if(child.kind == "paragraph" && child.token != null) { return child.token!!.hidden; }
+            }
+        }
+        return true;
+    }
+
+    /** every node of kind `kind` below this one, depth first */
+    def find_all(kind: string) : list<node> {
+        found := new list<node>();
+        collect(kind, found);
+        return found;
+    }
+
+    private def collect(kind: string, into: list<node>) {
+        foreach(child in children) {
+            if(child.kind == kind) { into.add(child); }
+            child.collect(kind, into);
+        }
+    }
+
+    /** the first node of kind `kind` below this one, or null */
+    def find(kind: string) : node? {
+        foreach(child in children) {
+            if(child.kind == kind) { return child; }
+            deeper := child.find(kind);
+            if(deeper != null) { return deeper; }
+        }
+        return null;
+    }
+
+    /** the plain words: text and code as they are, breaks as line ends, a line end after every block */
+    def text() : string {
+        out := new char_buffer(64);
+        write_text(out);
+        return chars.ascii_trim(out.build());
+    }
+
+    private def write_text(out: char_buffer) {
+        if(kind == "text" || kind == "code_inline" || kind == "html_inline") { out.append(content); return; }
+        if(kind == "code_block" || kind == "fence" || kind == "html_block") { out.append(content); return; }
+        if(kind == "softbreak" || kind == "hardbreak") { out.append_char(0x0A); return; }
+        if(kind == "image") { out.append(alt_text()); return; }
+        foreach(child in children) {
+            child.write_text(out);
+            if(child.is_block() && out.length() > 0 && out.last() != 0x0A) { out.append_char(0x0A); }
+        }
+    }
+
+    /** the alt text of an image: its children as words */
+    def alt_text() : string {
+        if(kind == "image" && token != null) {
+            given := token!!.attribute("alt");
+            if(given != null && given!! != "") { return given!!; }
+        }
+        out := new char_buffer(32);
+        foreach(child in children) { child.write_text(out); }
+        return out.build();
+    }
+
+    /** true for a block-level node */
+    def is_block() : bool {
+        if(token != null) { return token!!.block; }
+        return kind == "document";
+    }
+
+    /** true for the kinds that hold other nodes */
+    def has_children() : bool {
+        return children.size() > 0;
+    }
+}

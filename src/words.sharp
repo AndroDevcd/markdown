@@ -1,0 +1,55 @@
+mod markdown;
+
+import ( std.io )
+
+/**
+ * The words of the block on markdown.render(text) { ... } and markdown.parse(text) { ... }: each one switches a
+ * setting of the options being set up (markdown_options.current()). Outside such a block they throw.
+ *
+ *     html := markdown.render(text) {
+ *         tables(); task_lists(); strikethrough(); footnotes();
+ *         html(false);
+ *         on_fence("mermaid") { "<div class=\"diagram\">" + escape(it) + "</div>" };
+ *     };
+ *
+ * The same words exist as functions of markdown_options, for an options object that is kept.
+ */
+
+/** the GFM tables extension */
+def tables() { markdown_options.current().tables(); }
+
+/** the task lists extension: - [ ] and - [x] */
+def task_lists() { markdown_options.current().task_lists(); }
+
+/** the strikethrough extension: ~~text~~ */
+def strikethrough() { markdown_options.current().strikethrough(); }
+
+/** the footnotes extension: [^1] and [^1]: ... */
+def footnotes() { markdown_options.current().footnotes(); }
+
+/** every extension */
+def all_extensions() { markdown_options.current().all_extensions(); }
+
+/** raw HTML passes through (true, the default) or is written as text */
+def html(on: bool) { markdown_options.current().html(on); }
+
+/** tags without content end with " />" (true, the default) or ">" */
+def xhtml(on: bool) { markdown_options.current().xhtml(on); }
+
+/** a line end inside a paragraph becomes <br> */
+def breaks(on: bool) { markdown_options.current().breaks(on); }
+
+/** the class prefix of a fence's language ("language-" by default) */
+def lang_prefix(prefix: string) { markdown_options.current().lang_prefix(prefix); }
+
+/** the blocks and inlines nest at most `depth` deep */
+def nesting(depth: _int64) { markdown_options.current().nesting(depth); }
+
+/** a ```lang fence is rendered by the block, which gets the code (`it`) and answers HTML */
+def on_fence(lang: string, handler: (string)(string)) { markdown_options.current().on_fence(lang, handler); }
+
+/** every fence is rendered by the block, which gets the code and the info string and answers HTML ("" to leave it) */
+def on_fence(handler: (string, string)(string)) { markdown_options.current().on_fence(handler); }
+
+/** `text` with & < > " written as character references */
+def escape(text: string) : string { return chars.escape_html(text); }
