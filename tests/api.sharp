@@ -1,0 +1,181 @@
+mod markdown_tests_api;
+
+import ( std.testing, std.io, markdown )
+
+/**
+ * The package's own face: markdown.to_html, the tree of markdown.parse, the render block with its words, the
+ * options object, the renderer's rules, the fence handlers, and the task lists extension (its source has no
+ * HTML fixtures; its inputs are carried in tests/data/task-lists and the rows say what the plugin makes of them).
+ */
+
+@embed("data/task-lists/bullet.md")
+class bullet_tasks { }
+
+@embed("data/task-lists/ordered.md")
+class ordered_tasks { }
+
+@embed("data/task-lists/dirty.md")
+class dirty_tasks { }
+
+def unchecked() : string {
+    return "<input class=\"task-list-item-checkbox\" disabled=\"\" type=\"checkbox\">";
+}
+
+def checked() : string {
+    return "<input class=\"task-list-item-checkbox\" checked=\"\" disabled=\"\" type=\"checkbox\">";
+}
+
+def item(box: string, words: string) : string {
+    return "<li class=\"task-list-item\">" + box + " " + words + "</li>\n";
+}
+
+tests "markdown.api" {
+    tests "helpers" {
+        test "HTML is escaped and Markdown escapes are undone" {
+            expect(chars.escape_html("a < b & \"c\"")).should_be("a &lt; b &amp; &quot;c&quot;");
+            expect(markdown.escape("<x>")).should_be("&lt;x&gt;");
+            expect(chars.unescape_md("\\*a\\\\b\\c")).should_be("*a\\b\\c");
+            expect(chars.unescape_all("&amp;&#65;&#x42;&bogus;")).should_be("&AB&bogus;");
+            expect(chars.normalize_reference("  Foo \t Bar ")).should_be("FOO BAR");
+        }
+        test "link destinations are encoded, shown decoded, and the bad schemes refused" {
+            expect(link_url.normalize("http://example.org/a b?q=1&r=%20#x")).should_be("http://example.org/a%20b?q=1&r=%20#x");
+            expect(link_url.display("http://example.org/%CE%B1")).should_be("http://example.org/α");
+            expect(link_url.normalize("http://☃.net/")).should_be("http://xn--n3h.net/");
+            expect(link_url.display("http://xn--n3h.net/")).should_be("http://☃.net/");
+            expect_true(link_url.is_allowed("https://example.org"));
+            expect_false(link_url.is_allowed("javascript:alert(1)"));
+            expect_false(link_url.is_allowed("data:text/html,hi"));
+            expect_true(link_url.is_allowed("data:image/png;base64,AAA"));
+        }
+    }
+
+    tests "rendering" {
+        test "to_html is CommonMark alone" {
+            expect(markdown.to_html("# Hi\n\nSome *text* and ~~not struck~~.")).should_be("<h1>Hi</h1>\n<p>Some <em>text</em> and ~~not struck~~.</p>\n");
+            expect(markdown.to_html("a  \nb")).should_be("<p>a<br />\nb</p>\n");
+            expect(markdown.to_html("<div>\nraw\n</div>\n")).should_be("<div>\nraw\n</div>\n");
+        }
+        test "the render block switches the extensions on" {
+            html := markdown.render("| a | b |\n|---|---|\n| 1 | 2 |\n\n~~gone~~ [^1]\n\n[^1]: the note\n") {
+                tables(); strikethrough(); footnotes();
+            };
+            expect(html).should_contain("<table>\n<thead>\n<tr>\n<th>a</th>\n<th>b</th>\n</tr>\n</thead>");
+            expect(html).should_contain("<s>gone</s>");
+            expect(html).should_contain("<section class=\"footnotes\">");
+        }
+        test "the options object does the same and chains" {
+            opts := new markdown_options().tables().strikethrough();
+            expect(markdown.render("~~x~~", opts)).should_be("<p><s>x</s></p>\n");
+            expect(markdown.render("~~x~~", new markdown_options())).should_be("<p>~~x~~</p>\n");
+            all := markdown.options() { all_extensions(); };
+            expect_true(all.with_task_lists && all.with_tables && all.with_footnotes && all.with_strikethrough);
+        }
+        test "html, xhtml, breaks and lang_prefix" {
+            expect(markdown.render("<b>x</b>", new markdown_options().html(false))).should_be("<p>&lt;b&gt;x&lt;/b&gt;</p>\n");
+            expect(markdown.render("a  \nb\n\n---", new markdown_options().xhtml(false))).should_be("<p>a<br>\nb</p>\n<hr>\n");
+            expect(markdown.render("a\nb", new markdown_options().breaks(true))).should_be("<p>a<br />\nb</p>\n");
+            expect(markdown.render("```js\nx\n```", new markdown_options())).should_be("<pre><code class=\"language-js\">x\n</code></pre>\n");
+            expect(markdown.render("```js\nx\n```", new markdown_options().lang_prefix(""))).should_be("<pre><code class=\"js\">x\n</code></pre>\n");
+        }
+        test "a fence handler gets the code of its language" {
+            html := markdown.render("```mermaid\ngraph TD;\n  A-->B;\n```\n\n```js\nlet a = 1 < 2;\n```") {
+                on_fence("mermaid") { "<div class=\"diagram\">" + escape(it) + "</div>" };
+            };
+            expect(html).should_be("<div class=\"diagram\">graph TD;\n  A--&gt;B;\n</div>\n<pre><code class=\"language-js\">let a = 1 &lt; 2;\n</code></pre>\n");
+        }
+        test "a handler for every fence gets the info string too, and \"\" leaves the block alone" {
+            opts := new markdown_options().on_fence() { code, info -> info == "" ? "" : "<x info=\"" + info + "\">" + code + "</x>" };
+            expect(markdown.render("```sh title\nls\n```", opts)).should_be("<x info=\"sh title\">ls\n</x>\n");
+            expect(markdown.render("```\nls\n```", opts)).should_be("<pre><code>ls\n</code></pre>\n");
+        }
+        test "the words outside a render block throw" {
+            expect_throws<illegal_state_exception>() { tables(); };
+        }
+        test "inline HTML without a paragraph, and the tokens" {
+            expect(markdown.to_inline_html("a *b*")).should_be("a <em>b</em>");
+            tokens := markdown.tokens("# Hi");
+            expect(tokens.at(0).kind).should_be("heading_open");
+            expect(tokens.at(0).tag).should_be("h1");
+            expect(tokens.at(1).children!!.at(0).content).should_be("Hi");
+        }
+        test "a renderer rule replaces how a kind of token is written" {
+            opts := new markdown_options();
+            r := markdown.renderer(opts);
+            r.rule("strong_open") { "<b>" };
+            r.rule("strong_close") { "</b>" };
+            r.rule("link_open") { "<a target=\"_blank\"" + it.attributes() + ">" };
+            r.rule("heading_open") { it.default_html() + "<!-- " + it.token.tag + " -->" };
+            tokens := markdown.tokens("# T\n\n**x** [y](/z)", opts);
+            expect(r.render(tokens)).should_be("<h1><!-- h1 -->T</h1>\n<p><b>x</b> <a target=\"_blank\" href=\"/z\">y</a></p>\n");
+        }
+    }
+
+    tests "tree" {
+        test "headings, links, images and text" {
+            doc := markdown.parse("# Title\n\nSee [the site](https://example.org \"Site\") and ![a pic](p.png).\n\n## Second\n\n- one\n- two");
+            expect(doc.headings().size()).should_be(2);
+            expect(doc.headings().at(0).level).should_be(1);
+            expect(doc.headings().at(0).text()).should_be("Title");
+            expect(doc.headings().at(1).level).should_be(2);
+            expect(doc.links().size()).should_be(1);
+            expect(doc.links().at(0).href).should_be("https://example.org");
+            expect(doc.links().at(0).title).should_be("Site");
+            expect(doc.links().at(0).text()).should_be("the site");
+            expect(doc.images().at(0).src).should_be("p.png");
+            expect(doc.images().at(0).alt_text()).should_be("a pic");
+            expect(doc.text()).should_be("Title\nSee the site and a pic.\nSecond\none\ntwo");
+            expect(doc.to_html()).should_be(markdown.to_html("# Title\n\nSee [the site](https://example.org \"Site\") and ![a pic](p.png).\n\n## Second\n\n- one\n- two"));
+        }
+        test "the kinds and the attributes of the nodes" {
+            doc := markdown.parse("3. a\n4. b\n\n> q\n\n```py x\ncode\n```\n");
+            root := doc.root;
+            expect(root.kind).should_be("document");
+            expect(root.children.at(0).kind).should_be("ordered_list");
+            expect(root.children.at(0).start).should_be(3);
+            expect(root.children.at(0).children.at(1).kind).should_be("list_item");
+            expect_true(root.children.at(0).is_tight());
+            expect(root.children.at(1).kind).should_be("blockquote");
+            expect(root.children.at(1).children.at(0).kind).should_be("paragraph");
+            expect(root.children.at(2).kind).should_be("fence");
+            expect(root.children.at(2).info).should_be("py x");
+            expect(root.children.at(2).content).should_be("code\n");
+            expect(doc.fences().size()).should_be(1);
+            expect(root.children.at(0).line_start).should_be(0);
+            expect(root.children.at(2).line_start).should_be(5);
+        }
+        test "a loose list, emphasis and a tree with the extensions" {
+            doc := markdown.parse("- a\n\n- *b* ~~c~~", new markdown_options().strikethrough());
+            lst := doc.root.children.at(0);
+            expect(lst.kind).should_be("bullet_list");
+            expect_false(lst.is_tight());
+            para := lst.children.at(1).children.at(0);
+            expect(para.children.at(0).kind).should_be("em");
+            expect(para.children.at(2).kind).should_be("s");
+            expect(para.text()).should_be("b c");
+            expect(doc.find_all("em").size()).should_be(1);
+        }
+    }
+
+    tests "task_lists" {
+        test "bullet items become check boxes" {
+            html := markdown.render(bullet_tasks.text(), new markdown_options().task_lists());
+            expect(html).should_be("<ul class=\"contains-task-list\">\n" + item(unchecked(), "unchecked item 1") + item(unchecked(), "unchecked item 2")
+                + item(unchecked(), "unchecked item 3") + item(checked(), "checked item 4") + "</ul>\n");
+        }
+        test "ordered items become check boxes" {
+            html := markdown.render(ordered_tasks.text(), new markdown_options().task_lists());
+            expect(html).should_be("<ol class=\"contains-task-list\">\n" + item(checked(), "checked ordered 1") + item(unchecked(), "unchecked ordered 2")
+                + item(checked(), "checked ordered 3") + item(unchecked(), "unchecked ordered 4") + "</ol>\n");
+        }
+        test "only [ ], [x] and [X] followed by a space are boxes" {
+            html := markdown.render(dirty_tasks.text(), new markdown_options().task_lists());
+            expect(html).should_be("<ul class=\"contains-task-list\">\n" + item(unchecked(), "unchecked todo item 1")
+                + "<li>[ ]</li>\n<li>[  ] not a todo item 2</li>\n<li>[ x] not a todo item 3</li>\n<li>[x ] not a todo item 4</li>\n<li>[ x ] not a todo item 5</li>\n"
+                + item(checked(), "todo item 6") + "</ul>\n");
+        }
+        test "without the extension the brackets are text" {
+            expect(markdown.to_html("- [ ] a\n- [x] b")).should_be("<ul>\n<li>[ ] a</li>\n<li>[x] b</li>\n</ul>\n");
+        }
+    }
+}

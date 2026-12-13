@@ -1,0 +1,201 @@
+﻿mod markdown_tests_fixtures;
+
+import ( std.testing, std.io, markdown )
+
+/**
+ * markdown-it's own fixture files for the parts that are ported (the .txt files of test/fixtures/markdown-it: tables,
+ * strikethrough, the CommonMark extras, link normalization, the XSS and the pathological cases) and the footnote
+ * plugin's fixture. One test per file; it runs every fixture of the file with the options the source's test
+ * runner uses and lists the failing ones by their line. The fixture format is markdown-it-testgen's: a header
+ * line, then ".", the Markdown, ".", the HTML, ".".
+ */
+
+@embed("data/markdown-it/tables.txt")
+class tables_fixtures { }
+
+@embed("data/markdown-it/strikethrough.txt")
+class strikethrough_fixtures { }
+
+@embed("data/markdown-it/commonmark_extras.txt")
+class extras_fixtures { }
+
+@embed("data/markdown-it/normalize.txt")
+class normalize_fixtures { }
+
+@embed("data/markdown-it/xss.txt")
+class xss_fixtures { }
+
+@embed("data/markdown-it/fatal.txt")
+class fatal_fixtures { }
+
+@embed("data/markdown-it/proto.txt")
+class proto_fixtures { }
+
+@embed("data/footnote/footnote.txt")
+class footnote_fixtures { }
+
+/** one fixture: its header, the line its Markdown starts at, the Markdown and the HTML */
+class fixture {
+    header : string = "";
+    line : _int64 = 0;
+    source : string = "";
+    wanted : string = "";
+}
+
+/** reads a fixture file (markdown-it-testgen's format) */
+class fixture_file {
+    static def parse(text: string) : list<fixture> {
+        lines := io_strings.split(io_strings.replace_text(text, "\r\n", "\n"), '\n');
+        result := new list<fixture>();
+        line : _int64 = 0;
+        max : _int64 = lines.size();
+        while(line < max) {
+            if(lines.at(line) != ".") { line++; continue; }
+            made := new fixture();
+            line++;
+            first_start : _int64 = line;
+            while(line < max && lines.at(line) != ".") { line++; }
+            if(line >= max) { break; }
+            made.source = join(lines, first_start, line);
+            made.line = first_start;
+            line++;
+            second_start : _int64 = line;
+            while(line < max && lines.at(line) != ".") { line++; }
+            if(line >= max) { break; }
+            made.wanted = join(lines, second_start, line);
+            line++;
+            i : _int64 = first_start - 2;
+            while(i >= 0 && i >= first_start - 3) {
+                if(lines.at(i) == ".") { break; }
+                if(io_strings.trim(lines.at(i)) != "") {
+                    made.header = io_strings.trim(lines.at(i));
+                    break;
+                }
+                i--;
+            }
+            result.add(made);
+        }
+        return result;
+    }
+
+    /** the lines from .. to - 1 joined with line ends, and one at the end unless there are none */
+    private static def join(lines: list<string>, from: _int64, to: _int64) : string {
+        if(from >= to) { return ""; }
+        out := new string_builder("");
+        for(i : _int64 = from; i < to; i++) {
+            if(i > from) { out.append("\n"); }
+            out.append(lines.at(i));
+        }
+        out.append("\n");
+        return out.build();
+    }
+}
+
+/** the options markdown-it's own fixtures run with (html on, no prefix on the language class, the default tags), plus the extensions */
+def markdown_it_options() : markdown_options {
+    return new markdown_options().html(true).xhtml(false).lang_prefix("").tables().strikethrough();
+}
+
+/** the options the footnote plugin's fixture runs with (markdown-it's default preset) */
+def footnote_options() : markdown_options {
+    return new markdown_options().html(false).xhtml(false).footnotes();
+}
+
+/**
+ * Runs the fixtures of `text` with `options`; "" when all render as expected, else one block per failure. The
+ * fixtures whose line (as the failure report shows it) is in `left_out` need a part of markdown-it that is not
+ * ported (the typographer's smart quotes and dashes, linkify's bare URLs) and are not run; a left-out line that
+ * is not in the file is a failure, so the list stays true.
+ */
+def check_fixtures(text: string, options: markdown_options, arrow_variant: bool, left_out: _int64[]) : string {
+    failures := new string_builder("");
+    all := fixture_file.parse(text);
+    if(all.size() == 0) { return "no fixtures found"; }
+    foreach(line in left_out) {
+        found : bool = false;
+        foreach(f in all) { if(f.line == line) { found = true; } }
+        if(!found) { failures.append("left out line " + line + " is not a fixture of this file\n"); }
+    }
+    foreach(f in all) {
+        skipped : bool = false;
+        foreach(line in left_out) { if(f.line == line) { skipped = true; } }
+        if(skipped) { continue; }
+        // markdown-it writes an empty block quote as <blockquote></blockquote>; this port writes the specification's
+        // <blockquote>\n</blockquote> (markdown-it's own CommonMark runner normalizes the same difference)
+        wanted := io_strings.replace_text(f.wanted, "<blockquote></blockquote>", "<blockquote>\n</blockquote>");
+        if(arrow_variant) { wanted = with_arrow_variant(wanted); }
+        got : string = "";
+        try {
+            got = markdown.render(f.source, options);
+        } catch(e: exception) {
+            got = "(threw " + e.get_message() + ")";
+        }
+        if(got != wanted) {
+            failures.append("line " + f.line + " (" + f.header + "):\n  markdown: " + show(f.source) + "\n  expected: " + show(wanted) + "\n  got:      " + show(got) + "\n");
+        }
+    }
+    return failures.build();
+}
+
+/** the footnote fixture's "â†©" stands for "â†©" with the text presentation selector (U+FE0E), as the plugin's test says */
+def with_arrow_variant(text: string) : string {
+    arrow := chars.from_point(0x21A9);
+    variant := chars.from_point(0xFE0E);
+    s : _int8[] = text.data!!;
+    n : _int64 = sizeof(s);
+    out := new char_buffer(n + 16);
+    i : _int64 = 0;
+    while(i < n) {
+        if(chars.starts_with(s, i, n, arrow, false)) {
+            out.append(arrow);
+            i += arrow.size();
+            if(!chars.starts_with(s, i, n, variant, false)) { out.append(variant); }
+            continue;
+        }
+        out.append_char(s[i]);
+        i++;
+    }
+    return out.build();
+}
+
+def show(text: string) : string {
+    return io_strings.replace_text(io_strings.replace_text(text, "\n", "\\n"), "\t", "\\t");
+}
+
+/** no fixture left out */
+def none() : _int64[] {
+    return new _int64[0];
+}
+
+tests "markdown.fixtures" {
+    test "tables.txt: GFM tables" {
+        // line 745: a broken table whose "---" the typographer turns into a dash
+        expect(check_fixtures(tables_fixtures.text(), markdown_it_options(), false, new _int64[] { 745 })).should_be("");
+    }
+    test "strikethrough.txt" {
+        // line 118: the typographer's smart quotes
+        expect(check_fixtures(strikethrough_fixtures.text(), markdown_it_options(), false, new _int64[] { 118 })).should_be("");
+    }
+    test "commonmark_extras.txt: the cases beyond the specification" {
+        // line 53: the typographer's smart quote
+        expect(check_fixtures(extras_fixtures.text(), markdown_it_options(), false, new _int64[] { 53 })).should_be("");
+    }
+    test "normalize.txt: link destinations encoded, link text decoded, punycode" {
+        // lines 93, 99, 105, 111: bare URLs that linkify would turn into links
+        expect(check_fixtures(normalize_fixtures.text(), markdown_it_options(), false, new _int64[] { 93, 99, 105, 111 })).should_be("");
+    }
+    test "xss.txt: the schemes that are refused" {
+        expect(check_fixtures(xss_fixtures.text(), markdown_it_options(), false, none())).should_be("");
+    }
+    test "fatal.txt: malformed input does not throw" {
+        // line 26: the typographer turns "---" into a dash in the text that is not a comment
+        expect(check_fixtures(fatal_fixtures.text(), markdown_it_options(), false, new _int64[] { 26 })).should_be("");
+    }
+    test "proto.txt: labels that are names of Object's prototype" {
+        expect(check_fixtures(proto_fixtures.text(), markdown_it_options(), false, none())).should_be("");
+    }
+    test "footnote.txt: the footnote plugin's fixtures" {
+        // line 255: a bare URL that linkify would turn into a link
+        expect(check_fixtures(footnote_fixtures.text(), footnote_options(), true, new _int64[] { 255 })).should_be("");
+    }
+}

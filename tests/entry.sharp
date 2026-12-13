@@ -1,0 +1,4 @@
+mod markdown_tests;
+
+/** the tests of the package: markdown.spec (the CommonMark examples), markdown.extensions, markdown.api */
+tests "markdown" { }

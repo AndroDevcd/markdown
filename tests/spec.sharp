@@ -1,0 +1,101 @@
+mod markdown_tests_spec;
+
+import ( std.testing, std.io, std.data, markdown )
+
+/**
+ * The CommonMark specification's examples (spec.json of version 0.31.2, 652 of them): one test per section of the
+ * specification, each running every example of its section and comparing the HTML byte for byte, as the
+ * specification's own test runner does. A failing test lists its examples by number.
+ */
+
+/** the specification's examples, carried into the program */
+@embed("data/spec.json")
+class spec_file { }
+
+/** the examples, parsed once */
+class spec_examples {
+    private static examples : json_value? = null;
+
+    static def all() : json_value {
+        if(examples == null) {
+            examples = json_parser.parse(spec_file.text());
+        }
+        return examples!!;
+    }
+}
+
+/** runs every example of `section`; "" when all of them render as expected, else one line per failing example */
+def check_section(section: string) : string {
+    all := spec_examples.all();
+    failures := new string_builder("");
+    count : _int64 = 0;
+    for(i : _int64 = 0; i < all.size(); i++) {
+        example := all.at(i);
+        if(example.member("section").as_string() != section) { continue; }
+        count++;
+        source := example.member("markdown").as_string();
+        wanted := example.member("html").as_string();
+        number : _int64 = example.member("example").as_int();
+        got : string = "";
+        try {
+            got = markdown.to_html(source);
+        } catch(e: exception) {
+            got = "(threw " + e.get_message() + ")";
+        }
+        if(got != wanted) {
+            failures.append("example " + number + ":\n  markdown: " + show(source) + "\n  expected: " + show(wanted) + "\n  got:      " + show(got) + "\n");
+        }
+    }
+    if(count == 0) { return "no examples found for the section " + section; }
+    return failures.build();
+}
+
+/** `text` on one line, with its line ends and tabs visible */
+def show(text: string) : string {
+    return io_strings.replace_text(io_strings.replace_text(text, "\n", "\\n"), "\t", "\\t");
+}
+
+tests "markdown.spec" {
+    test "Tabs" { expect(check_section("Tabs")).should_be(""); }
+    test "Backslash escapes" { expect(check_section("Backslash escapes")).should_be(""); }
+    test "Entity and numeric character references" { expect(check_section("Entity and numeric character references")).should_be(""); }
+    test "Precedence" { expect(check_section("Precedence")).should_be(""); }
+    test "Thematic breaks" { expect(check_section("Thematic breaks")).should_be(""); }
+    test "ATX headings" { expect(check_section("ATX headings")).should_be(""); }
+    test "Setext headings" { expect(check_section("Setext headings")).should_be(""); }
+    test "Indented code blocks" { expect(check_section("Indented code blocks")).should_be(""); }
+    test "Fenced code blocks" { expect(check_section("Fenced code blocks")).should_be(""); }
+    test "HTML blocks" { expect(check_section("HTML blocks")).should_be(""); }
+    test "Link reference definitions" { expect(check_section("Link reference definitions")).should_be(""); }
+    test "Paragraphs" { expect(check_section("Paragraphs")).should_be(""); }
+    test "Blank lines" { expect(check_section("Blank lines")).should_be(""); }
+    test "Block quotes" { expect(check_section("Block quotes")).should_be(""); }
+    test "List items" { expect(check_section("List items")).should_be(""); }
+    test "Lists" { expect(check_section("Lists")).should_be(""); }
+    test "Inlines" { expect(check_section("Inlines")).should_be(""); }
+    test "Code spans" { expect(check_section("Code spans")).should_be(""); }
+    test "Emphasis and strong emphasis" { expect(check_section("Emphasis and strong emphasis")).should_be(""); }
+    test "Links" { expect(check_section("Links")).should_be(""); }
+    test "Images" { expect(check_section("Images")).should_be(""); }
+    test "Autolinks" { expect(check_section("Autolinks")).should_be(""); }
+    test "Raw HTML" { expect(check_section("Raw HTML")).should_be(""); }
+    test "Hard line breaks" { expect(check_section("Hard line breaks")).should_be(""); }
+    test "Soft line breaks" { expect(check_section("Soft line breaks")).should_be(""); }
+    test "Textual content" { expect(check_section("Textual content")).should_be(""); }
+    test "every example is in a section above" {
+        all := spec_examples.all();
+        expect(all.size()).should_be(652);
+        known := new string[] { "Tabs", "Backslash escapes", "Entity and numeric character references", "Precedence", "Thematic breaks",
+            "ATX headings", "Setext headings", "Indented code blocks", "Fenced code blocks", "HTML blocks", "Link reference definitions",
+            "Paragraphs", "Blank lines", "Block quotes", "List items", "Lists", "Inlines", "Code spans", "Emphasis and strong emphasis",
+            "Links", "Images", "Autolinks", "Raw HTML", "Hard line breaks", "Soft line breaks", "Textual content" };
+        unknown := "";
+        for(i : _int64 = 0; i < all.size(); i++) {
+            section := all.at(i).member("section").as_string();
+            found : bool = false;
+            foreach(k in known) { if(k == section) { found = true; } }
+            if(!found) { unknown = unknown + section + ";"; }
+        }
+        expect(unknown).should_be("");
+    }
+}
