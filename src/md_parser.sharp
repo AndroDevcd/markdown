@@ -1,0 +1,257 @@
+mod markdown;
+
+import ( std.io )
+
+/**
+ * The whole parser: text in, the token stream out. It normalizes the line ends, runs the block parser, drops the
+ * reference definitions from the stream, runs the inline parser over every `inline` token, moves the footnotes
+ * to the end, turns task list items into check boxes and joins the special text tokens with their neighbours.
+ * markdown-it's MarkdownIt with ParserCore and its rules_core.
+ *
+ *     parser := new md_parser(new markdown_options().tables());
+ *     tokens := parser.parse(text);
+ *
+ * A parser holds no state between calls; one can parse many texts, also from several threads at once.
+ */
+class md_parser {
+    /** the options the parser was made with */
+    options : markdown_options;
+    /** the block rules */
+    blocks : block_parser;
+    /** the inline rules */
+    inlines : inline_parser;
+
+    md_parser(options: markdown_options) {
+        self->options = options;
+        blocks = new block_parser(options);
+        inlines = new inline_parser(options);
+    }
+
+    /** the tokens of `text` */
+    def parse(text: string) : list<token> {
+        env := new parse_env();
+        env.parser = self;
+        tokens := new list<token>();
+        src : _int8[] = normalize(text);
+        if(sizeof(src) > 0) {
+            state := new block_state(src, self, env, tokens);
+            blocks.tokenize(state, state.line, state.line_max);
+        }
+        strip_references(tokens);
+        foreach(t in tokens) {
+            if(t.kind == "inline") {
+                inlines.parse(t.content, env, t.children!!);
+            }
+        }
+        if(options.with_footnotes) { tokens = footnote_tail(tokens, env); }
+        if(options.with_task_lists) { task_lists(tokens); }
+        text_join(tokens);
+        return tokens;
+    }
+
+    /** the tokens of `text` as inline content alone (no blocks): what markdown-it's parseInline gives */
+    def parse_inline(text: string) : list<token> {
+        env := new parse_env();
+        env.parser = self;
+        tokens := new list<token>();
+        made := new token("inline", "", 0);
+        made.content = new string(normalize(text));
+        made.map_start = 0;
+        made.map_end = 1;
+        made.children = new list<token>();
+        tokens.add(made);
+        inlines.parse(made.content, env, made.children!!);
+        text_join(tokens);
+        return tokens;
+    }
+
+    /** every \r\n and \r a \n, every NUL the replacement character */
+    private static def normalize(text: string) : _int8[] {
+        raw : _int8[] = text.data!!;
+        n : _int64 = sizeof(raw);
+        needs : bool = false;
+        for(i : _int64 = 0; i < n; i++) {
+            if(raw[i] == 0x0D || raw[i] == 0) { needs = true; break; }
+        }
+        if(!needs) { return raw; }
+        buf := new char_buffer(n + 8);
+        for(i : _int64 = 0; i < n; i++) {
+            c : _int64 = raw[i];
+            if(c == 0x0D) {
+                buf.append_char(0x0A);
+                if(i + 1 < n && raw[i + 1] == 0x0A) { i++; }
+            } else if(c == 0) {
+                buf.append(chars.replacement);
+            } else {
+                buf.append_char(c);
+            }
+        }
+        return buf.to_array()!!;
+    }
+
+    /** the reference_definition tokens leave the stream (they rendered to nothing anyway) */
+    private static def strip_references(tokens: list<token>) {
+        last : _int64 = 0;
+        for(curr : _int64 = 0; curr < tokens.size(); curr++) {
+            t := tokens.at(curr);
+            if(t.kind == "reference_definition") { continue; }
+            if(curr != last) { tokens.put(last, t); }
+            last++;
+        }
+        while(tokens.size() > last) { tokens.pop_last(); }
+    }
+
+    /** text_special tokens become text and adjacent text tokens one token (also inside an image's alt) */
+    private static def text_join(block_tokens: list<token>) {
+        foreach(b in block_tokens) {
+            if(b.kind != "inline") { continue; }
+            tokens := b.children!!;
+            foreach(t in tokens) {
+                if(t.kind == "text_special") { t.kind = "text"; }
+                if(t.children != null) { join_alt(t.children!!); }
+            }
+            join_text(tokens);
+        }
+    }
+
+    private static def join_alt(tokens: list<token>) {
+        foreach(t in tokens) {
+            if(t.kind == "text_special") { t.kind = "text"; }
+        }
+        join_text(tokens);
+    }
+
+    private static def join_text(tokens: list<token>) {
+        max : _int64 = tokens.size();
+        last : _int64 = 0;
+        for(curr : _int64 = 0; curr < max; curr++) {
+            t := tokens.at(curr);
+            if(t.kind == "text" && curr + 1 < max && tokens.at(curr + 1).kind == "text") {
+                tokens.at(curr + 1).content = t.content + tokens.at(curr + 1).content;
+            } else {
+                if(curr != last) { tokens.put(last, t); }
+                last++;
+            }
+        }
+        while(tokens.size() > last) { tokens.pop_last(); }
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* footnotes: the definitions move to a block at the end               */
+    /* ------------------------------------------------------------------ */
+
+    private def footnote_tail(tokens: list<token>, env: parse_env) : list<token> {
+        if(env.footnotes == null && env.footnote_refs == null) { return tokens; }
+        ref_tokens := new hash_map<string, list<token> >();
+        kept := new list<token>();
+        inside_ref : bool = false;
+        current := new list<token>();
+        current_label : string = "";
+        foreach(t in tokens) {
+            if(t.kind == "footnote_reference_open") {
+                inside_ref = true;
+                current = new list<token>();
+                current_label = t.meta_label;
+                continue;
+            }
+            if(t.kind == "footnote_reference_close") {
+                inside_ref = false;
+                ref_tokens.put(":" + current_label, current);
+                continue;
+            }
+            if(inside_ref) { current.add(t); } else { kept.add(t); }
+        }
+        if(env.footnotes == null) { return kept; }
+        notes := env.footnotes!!;
+        kept.add(new token("footnote_block_open", "", 1));
+        for(i : _int64 = 0; i < notes.size(); i++) {
+            note := notes.at(i);
+            token_fo := new token("footnote_open", "", 1);
+            token_fo.meta_id = i;
+            token_fo.meta_label = note.label;
+            kept.add(token_fo);
+            body : list<token>? = null;
+            if(note.tokens != null) {
+                body = new list<token>();
+                token_po := new token("paragraph_open", "p", 1);
+                token_po.block = true;
+                body!!.add(token_po);
+                token_i := new token("inline", "", 0);
+                token_i.children = note.tokens;
+                token_i.content = note.content;
+                body!!.add(token_i);
+                token_pc := new token("paragraph_close", "p", -1);
+                token_pc.block = true;
+                body!!.add(token_pc);
+            } else if(note.label != "") {
+                body = ref_tokens.at(":" + note.label);
+            }
+            if(body != null) {
+                foreach(t in body!!) { kept.add(t); }
+            }
+            last_paragraph : token? = null;
+            if(kept.last().kind == "paragraph_close") {
+                last_paragraph = kept.pop_last();
+            }
+            t : _int64 = note.count > 0 ? note.count : 1;
+            for(j : _int64 = 0; j < t; j++) {
+                token_a := new token("footnote_anchor", "", 0);
+                token_a.meta_id = i;
+                token_a.meta_sub_id = j;
+                token_a.meta_label = note.label;
+                kept.add(token_a);
+            }
+            if(last_paragraph != null) { kept.add(last_paragraph!!); }
+            kept.add(new token("footnote_close", "", -1));
+        }
+        kept.add(new token("footnote_block_close", "", -1));
+        return kept;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* task lists                                                          */
+    /* ------------------------------------------------------------------ */
+
+    private static def task_lists(tokens: list<token>) {
+        for(i : _int64 = 2; i < tokens.size(); i++) {
+            if(is_todo_item(tokens, i)) {
+                todoify(tokens.at(i));
+                tokens.at(i - 2).set_attribute("class", "task-list-item");
+                parent := parent_token(tokens, i - 2);
+                if(parent >= 0) { tokens.at(parent).set_attribute("class", "contains-task-list"); }
+            }
+        }
+    }
+
+    private static def parent_token(tokens: list<token>, index: _int64) : _int64 {
+        target_level : _int64 = tokens.at(index).level - 1;
+        for(i : _int64 = index - 1; i >= 0; i--) {
+            if(tokens.at(i).level == target_level) { return i; }
+        }
+        return -1;
+    }
+
+    private static def is_todo_item(tokens: list<token>, index: _int64) : bool {
+        t := tokens.at(index);
+        return t.kind == "inline" && tokens.at(index - 1).kind == "paragraph_open" && tokens.at(index - 2).kind == "list_item_open"
+            && starts_with_todo(t.content);
+    }
+
+    private static def starts_with_todo(content: string) : bool {
+        return content.starts_with("[ ] ") || content.starts_with("[x] ") || content.starts_with("[X] ");
+    }
+
+    private static def todoify(t: token) {
+        checkbox := new token("html_inline", "", 0);
+        if(t.content.starts_with("[ ] ")) {
+            checkbox.content = "<input class=\"task-list-item-checkbox\" disabled=\"\" type=\"checkbox\">";
+        } else {
+            checkbox.content = "<input class=\"task-list-item-checkbox\" checked=\"\" disabled=\"\" type=\"checkbox\">";
+        }
+        children := t.children!!;
+        children.insert(0, checkbox);
+        first := children.at(1);
+        first.content = io_strings.slice_from(first.content, 3);
+        t.content = io_strings.slice_from(t.content, 3);
+    }
+}

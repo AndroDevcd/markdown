@@ -1,0 +1,113 @@
+mod markdown;
+
+import ( std.io )
+
+/**
+ * Recognizes raw HTML the way CommonMark describes it: an open tag with its attributes, a closing tag, a comment,
+ * a processing instruction, a declaration, a CDATA section. markdown-it's html_re regular expressions, written
+ * out as scanners over the bytes.
+ *
+ *     html_tags.match_open_close(bytes, pos, max);   // the position after the tag at pos, or -1
+ */
+class html_tags {
+    /** the position after an open or closing tag that starts at `pos` (which must be "<"), or -1 */
+    static def match_open_close(s: _int8[], pos: _int64, max: _int64) : _int64 {
+        if(pos >= max || s[pos] != '<') { return -1; }
+        p : _int64 = pos + 1;
+        if(p < max && s[p] == '/') {
+            // </name\s*>
+            p++;
+            if(p >= max || !chars.is_letter(s[p])) { return -1; }
+            p++;
+            while(p < max && (chars.is_alnum(s[p]) || s[p] == '-')) { p++; }
+            p = skip_js_spaces(s, p, max);
+            if(p < max && s[p] == '>') { return p + 1; }
+            return -1;
+        }
+        if(p >= max || !chars.is_letter(s[p])) { return -1; }
+        p++;
+        while(p < max && (chars.is_alnum(s[p]) || s[p] == '-')) { p++; }
+        // attributes
+        while(true) {
+            q : _int64 = skip_js_spaces(s, p, max);
+            if(q == p) { break; }
+            if(q >= max || !is_attribute_start(s[q])) { p = q; break; }
+            q++;
+            while(q < max && is_attribute_part(s[q])) { q++; }
+            // an optional = value
+            r : _int64 = skip_js_spaces(s, q, max);
+            if(r < max && s[r] == '=') {
+                r++;
+                r = skip_js_spaces(s, r, max);
+                v := attribute_value_end(s, r, max);
+                if(v < 0) { return -1; }
+                q = v;
+            }
+            p = q;
+        }
+        p = skip_js_spaces(s, p, max);
+        if(p < max && s[p] == '/') { p++; }
+        if(p < max && s[p] == '>') { return p + 1; }
+        return -1;
+    }
+
+    /** the position after an attribute value that starts at `pos`, or -1 */
+    private static def attribute_value_end(s: _int8[], pos: _int64, max: _int64) : _int64 {
+        if(pos >= max) { return -1; }
+        c : _int64 = s[pos];
+        if(c == '"' || c == 39) {
+            end := chars.index_of_char(s, pos + 1, max, c);
+            if(end < 0) { return -1; }
+            return end + 1;
+        }
+        p : _int64 = pos;
+        while(p < max) {
+            b : _int64 = s[p] & 255;
+            if(b == '"' || b == 39 || b == '=' || b == '<' || b == '>' || b == 96 || b <= 0x20) { break; }
+            p++;
+        }
+        if(p == pos) { return -1; }
+        return p;
+    }
+
+    private static def is_attribute_start(c: _int64) : bool {
+        return chars.is_letter(c) || c == '_' || c == ':';
+    }
+
+    private static def is_attribute_part(c: _int64) : bool {
+        return chars.is_alnum(c) || c == ':' || c == '.' || c == '_' || c == '-';
+    }
+
+    /** the first position from `pos` whose code point is not JavaScript's \s */
+    static def skip_js_spaces(s: _int8[], pos: _int64, max: _int64) : _int64 {
+        p : _int64 = pos;
+        while(p < max) {
+            w := chars.width_at(s, p, max);
+            if(!chars.is_js_space(chars.point_at(s, p, max))) { break; }
+            p += w;
+        }
+        return p;
+    }
+}
+
+/** the tag names whose blocks CommonMark lets start an HTML block (kind 6) */
+class html_names {
+    private static names : hash_map<string, bool>? = null;
+
+    /** true when `name` (lower case) is one of them */
+    static def is_block(name: string) : bool {
+        if(names == null) {
+            made := new hash_map<string, bool>();
+            foreach(n in new string[] { "address", "article", "aside", "base", "basefont", "blockquote", "body", "caption",
+                "center", "col", "colgroup", "dd", "details", "dialog", "dir", "div", "dl", "dt", "fieldset", "figcaption",
+                "figure", "footer", "form", "frame", "frameset", "h1", "h2", "h3", "h4", "h5", "h6", "head", "header", "hr",
+                "html", "iframe", "legend", "li", "link", "main", "menu", "menuitem", "nav", "noframes", "ol", "optgroup",
+                "option", "p", "param", "search", "section", "summary", "table", "tbody", "td", "tfoot", "th", "thead",
+                "title", "tr", "track", "ul" }) {
+                made.put(n, true);
+            }
+            names = made;
+        }
+        return names!!.contains_key(name);
+    }
+}

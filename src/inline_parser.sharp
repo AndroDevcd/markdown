@@ -1,0 +1,1027 @@
+mod markdown;
+
+import ( std.io )
+
+/**
+ * The inline rules and the loop that tries them at every position of a paragraph's text: plain text, line ends,
+ * backslash escapes, code spans, emphasis, links, images, autolinks, raw HTML, character references, and the
+ * extensions strikethrough and footnotes; then the second pass that pairs the emphasis delimiters and joins the
+ * text fragments. markdown-it's ParserInline with its rules_inline.
+ */
+class inline_parser {
+    static const rule_text : _int64 = 0;
+    static const rule_newline : _int64 = 1;
+    static const rule_escape : _int64 = 2;
+    static const rule_backticks : _int64 = 3;
+    static const rule_strikethrough : _int64 = 4;
+    static const rule_emphasis : _int64 = 5;
+    static const rule_link : _int64 = 6;
+    static const rule_image : _int64 = 7;
+    static const rule_footnote_inline : _int64 = 8;
+    static const rule_footnote_ref : _int64 = 9;
+    static const rule_autolink : _int64 = 10;
+    static const rule_html_inline : _int64 = 11;
+    static const rule_entity : _int64 = 12;
+
+    private options : markdown_options;
+    private rules : _int64[];
+
+    inline_parser(options: markdown_options) {
+        self->options = options;
+        all := new list<_int64>();
+        all.add(rule_text);
+        all.add(rule_newline);
+        all.add(rule_escape);
+        all.add(rule_backticks);
+        if(options.with_strikethrough) { all.add(rule_strikethrough); }
+        all.add(rule_emphasis);
+        all.add(rule_link);
+        all.add(rule_image);
+        if(options.with_footnotes) { all.add(rule_footnote_inline); all.add(rule_footnote_ref); }
+        all.add(rule_autolink);
+        if(options.allow_html) { all.add(rule_html_inline); }
+        all.add(rule_entity);
+        rules = new _int64[all.size()];
+        for(i : _int64 = 0; i < all.size(); i++) { rules[i] = all.at(i); }
+    }
+
+    private def run(rule: _int64, state: inline_state, silent: bool) : bool {
+        if(rule == rule_text) { return text(state, silent); }
+        if(rule == rule_newline) { return newline(state, silent); }
+        if(rule == rule_escape) { return escape(state, silent); }
+        if(rule == rule_backticks) { return backticks(state, silent); }
+        if(rule == rule_strikethrough) { return strikethrough(state, silent); }
+        if(rule == rule_emphasis) { return emphasis(state, silent); }
+        if(rule == rule_link) { return link(state, silent); }
+        if(rule == rule_image) { return image(state, silent); }
+        if(rule == rule_footnote_inline) { return footnote_inline(state, silent); }
+        if(rule == rule_footnote_ref) { return footnote_ref(state, silent); }
+        if(rule == rule_autolink) { return autolink(state, silent); }
+        if(rule == rule_html_inline) { return html_inline(state, silent); }
+        if(rule == rule_entity) { return entity(state, silent); }
+        return false;
+    }
+
+    /** moves past one token without writing it (every rule in silent mode); what it finds is cached */
+    def skip_token(state: inline_state) {
+        pos : _int64 = state.pos;
+        max_nesting : _int64 = options.max_nesting;
+        if(state.cache[pos] >= 0) {
+            state.pos = state.cache[pos];
+            return;
+        }
+        ok : bool = false;
+        if(state.level < max_nesting) {
+            for(i : _int64 = 0; i < sizeof(rules); i++) {
+                state.level++;
+                ok = run(rules[i], state, true);
+                state.level--;
+                if(ok) {
+                    if(pos >= state.pos) { throw new illegal_state_exception("markdown: an inline rule did not move on"); }
+                    break;
+                }
+            }
+        } else {
+            // too deep: the rest of the paragraph is skipped
+            state.pos = state.pos_max;
+        }
+        if(!ok) { state.pos++; }
+        state.cache[pos] = state.pos;
+    }
+
+    /** writes the tokens of state.s[state.pos .. state.pos_max - 1] */
+    def tokenize(state: inline_state) {
+        end : _int64 = state.pos_max;
+        max_nesting : _int64 = options.max_nesting;
+        while(state.pos < end) {
+            prev_pos : _int64 = state.pos;
+            ok : bool = false;
+            if(state.level < max_nesting) {
+                for(i : _int64 = 0; i < sizeof(rules); i++) {
+                    ok = run(rules[i], state, false);
+                    if(ok) {
+                        if(prev_pos >= state.pos) { throw new illegal_state_exception("markdown: an inline rule did not move on"); }
+                        break;
+                    }
+                }
+            }
+            if(ok) {
+                if(state.pos >= end) { break; }
+                continue;
+            }
+            state.pending.append_char(state.s[state.pos]);
+            state.pos++;
+        }
+        if(state.pending.length() > 0) {
+            state.push_pending();
+        }
+    }
+
+    /** the tokens of `text` into `out_tokens`: the first pass, then the pairing and joining */
+    def parse(text: string, env: parse_env, out_tokens: list<token>) {
+        state := new inline_state(text.data!!, md_of(env), env, out_tokens);
+        tokenize(state);
+        balance_pairs(state);
+        if(options.with_strikethrough) { strikethrough_post_process(state); }
+        emphasis_post_process(state);
+        fragments_join(state);
+    }
+
+    /** the parser the state carries (the env knows it) */
+    private def md_of(env: parse_env) : md_parser {
+        return env.parser!!;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* text, line ends, escapes                                            */
+    /* ------------------------------------------------------------------ */
+
+    /** the characters another rule may start at */
+    private static def is_terminator_char(ch: _int64) : bool {
+        return ch == 0x0A || ch == '!' || ch == '#' || ch == '$' || ch == '%' || ch == '&' || ch == '*' || ch == '+'
+            || ch == '-' || ch == ':' || ch == '<' || ch == '=' || ch == '>' || ch == '@' || ch == '[' || ch == '\\'
+            || ch == ']' || ch == '^' || ch == '_' || ch == 96 || ch == '{' || ch == '}' || ch == '~';
+    }
+
+    private def text(state: inline_state, silent: bool) : bool {
+        pos : _int64 = state.pos;
+        while(pos < state.pos_max && !is_terminator_char(state.s[pos])) { pos++; }
+        if(pos == state.pos) { return false; }
+        if(!silent) { state.pending.append_range(state.s, state.pos, pos); }
+        state.pos = pos;
+        return true;
+    }
+
+    private def newline(state: inline_state, silent: bool) : bool {
+        pos : _int64 = state.pos;
+        if(state.s[pos] != 0x0A) { return false; }
+        pmax : _int64 = state.pending.length() - 1;
+        max : _int64 = state.pos_max;
+        if(!silent) {
+            if(pmax >= 0 && state.pending.char_at(pmax) == 0x20) {
+                if(pmax >= 1 && state.pending.char_at(pmax - 1) == 0x20) {
+                    // two or more spaces before the line end: a hard break
+                    ws : _int64 = pmax - 1;
+                    while(ws >= 1 && state.pending.char_at(ws - 1) == 0x20) { ws--; }
+                    state.pending.truncate(ws);
+                    state.push("hardbreak", "br", 0);
+                } else {
+                    state.pending.truncate(pmax);
+                    state.push("softbreak", "br", 0);
+                }
+            } else {
+                state.push("softbreak", "br", 0);
+            }
+        }
+        pos++;
+        // the spaces that start the next line
+        while(pos < max && chars.is_space(state.s[pos])) { pos++; }
+        state.pos = pos;
+        return true;
+    }
+
+    private def escape(state: inline_state, silent: bool) : bool {
+        pos : _int64 = state.pos;
+        max : _int64 = state.pos_max;
+        if(state.s[pos] != '\\') { return false; }
+        pos++;
+        if(pos >= max) { return false; }
+        ch1 : _int64 = state.s[pos];
+        if(ch1 == 0x0A) {
+            if(!silent) { state.push("hardbreak", "br", 0); }
+            pos++;
+            while(pos < max) {
+                if(!chars.is_space(state.s[pos])) { break; }
+                pos++;
+            }
+            state.pos = pos;
+            return true;
+        }
+        if(ch1 == 0x20) {
+            // a backslash before a space is a backslash; the space stays for the newline rule
+            if(!silent) {
+                made := state.push("text_special", "", 0);
+                made.content = "\\";
+                made.markup = "\\";
+                made.info = "escape";
+            }
+            state.pos = pos;
+            return true;
+        }
+        width : _int64 = chars.width_at(state.s, pos, max);
+        escaped := chars.slice(state.s, pos, pos + width);
+        if(!silent) {
+            made := state.push("text_special", "", 0);
+            if(chars.is_md_ascii_punct(ch1)) {
+                made.content = escaped;
+            } else {
+                made.content = "\\" + escaped;
+            }
+            made.markup = "\\" + escaped;
+            made.info = "escape";
+        }
+        state.pos = pos + width;
+        return true;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* code spans                                                          */
+    /* ------------------------------------------------------------------ */
+
+    /** for each run length: where the last backtick run of that length starts */
+    private static def build_last_runs(s: _int8[]) : _int64[] {
+        n : _int64 = sizeof(s);
+        last := new _int64[n + 2];
+        for(i : _int64 = 0; i < n + 2; i++) { last[i] = -1; }
+        pos : _int64 = 0;
+        while(pos < n) {
+            if(s[pos] != 96) { pos++; continue; }
+            start : _int64 = pos;
+            while(pos < n && s[pos] == 96) { pos++; }
+            last[pos - start] = start;
+        }
+        return last;
+    }
+
+    private def backticks(state: inline_state, silent: bool) : bool {
+        start : _int64 = state.pos;
+        if(state.s[start] != 96) { return false; }
+        max : _int64 = state.pos_max;
+        pos : _int64 = start + 1;
+        while(pos < max && state.s[pos] == 96) { pos++; }
+        marker := chars.slice(state.s, start, pos);
+        opener_length : _int64 = pos - start;
+        if(state.backticks == null) {
+            state.backticks = build_last_runs(state.s);
+        }
+        last_runs : _int64[] = state.backticks!!;
+        last_of_length : _int64 = opener_length < sizeof(last_runs) ? last_runs[opener_length] : -1;
+        // a closer can only exist when a run of the same length comes later
+        if(last_of_length >= pos) {
+            match_end : _int64 = pos;
+            while(true) {
+                match_start : _int64 = chars.index_of_char(state.s, match_end, sizeof(state.s), 96);
+                if(match_start < 0 || match_start >= max) { break; }
+                // the whole run, even past max, so a run that straddles max is not taken for a shorter one
+                match_end = match_start + 1;
+                while(match_end < sizeof(state.s) && state.s[match_end] == 96) { match_end++; }
+                if(match_end > max) { break; }
+                if(match_end - match_start == opener_length) {
+                    if(!silent) {
+                        made := state.push("code_inline", "code", 0);
+                        made.markup = marker;
+                        made.content = code_span_content(state.s, pos, match_start);
+                    }
+                    state.pos = match_end;
+                    return true;
+                }
+            }
+        }
+        if(!silent) { state.pending.append(marker); }
+        state.pos = pos;
+        return true;
+    }
+
+    /** the text of a code span: line ends are spaces, one space is taken off each end unless it is all spaces */
+    private static def code_span_content(s: _int8[], from: _int64, to: _int64) : string {
+        buf := new char_buffer(to - from + 1);
+        for(i : _int64 = from; i < to; i++) {
+            if(s[i] == 0x0A) { buf.append_char(0x20); } else { buf.append_char(s[i]); }
+        }
+        n : _int64 = buf.length();
+        if(n >= 2 && buf.char_at(0) == 0x20 && buf.char_at(n - 1) == 0x20) {
+            all_spaces : bool = true;
+            for(i : _int64 = 0; i < n; i++) {
+                if(buf.char_at(i) != 0x20) { all_spaces = false; break; }
+            }
+            if(!all_spaces) {
+                return buf.substring(1, n - 1);
+            }
+        }
+        return buf.build();
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* emphasis and strikethrough: the markers                             */
+    /* ------------------------------------------------------------------ */
+
+    private def emphasis(state: inline_state, silent: bool) : bool {
+        start : _int64 = state.pos;
+        marker : _int64 = state.s[start];
+        if(silent) { return false; }
+        if(marker != '_' && marker != '*') { return false; }
+        scanned := state.scan_delims(state.pos, marker == '*');
+        for(i : _int64 = 0; i < scanned.length; i++) {
+            made := state.push("text", "", 0);
+            made.content = chars.repeat(marker, 1);
+            state.delimiters.add(new delimiter(marker, scanned.length, state.tokens.size() - 1, scanned.can_open, scanned.can_close));
+        }
+        state.pos += scanned.length;
+        return true;
+    }
+
+    private def strikethrough(state: inline_state, silent: bool) : bool {
+        start : _int64 = state.pos;
+        marker : _int64 = state.s[start];
+        if(silent) { return false; }
+        if(marker != '~') { return false; }
+        scanned := state.scan_delims(state.pos, true);
+        len : _int64 = scanned.length;
+        if(len < 2) { return false; }
+        if(len % 2 == 1) {
+            made := state.push("text", "", 0);
+            made.content = "~";
+            len--;
+        }
+        for(i : _int64 = 0; i < len; i += 2) {
+            made := state.push("text", "", 0);
+            made.content = "~~";
+            state.delimiters.add(new delimiter(marker, 0, state.tokens.size() - 1, scanned.can_open, scanned.can_close));
+        }
+        state.pos += scanned.length;
+        return true;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* links and images                                                    */
+    /* ------------------------------------------------------------------ */
+
+    /** the position of the "]" that closes the label opening at `start` (a "["), or -1; `disable_nested` refuses a link inside */
+    def parse_link_label(state: inline_state, start: _int64, disable_nested: bool) : _int64 {
+        max : _int64 = state.pos_max;
+        old_pos : _int64 = state.pos;
+        state.pos = start + 1;
+        level : _int64 = 1;
+        found : bool = false;
+        while(state.pos < max) {
+            marker : _int64 = state.s[state.pos];
+            if(marker == ']') {
+                level--;
+                if(level == 0) {
+                    found = true;
+                    break;
+                }
+            }
+            prev_pos : _int64 = state.pos;
+            skip_token(state);
+            if(marker == '[') {
+                if(prev_pos == state.pos - 1) {
+                    // a "[" that is plain text opens a deeper level
+                    level++;
+                } else if(disable_nested) {
+                    state.pos = old_pos;
+                    return -1;
+                }
+            }
+        }
+        label_end : _int64 = -1;
+        if(found) { label_end = state.pos; }
+        state.pos = old_pos;
+        return label_end;
+    }
+
+    private def skip_link_spaces(state: inline_state, from: _int64, max: _int64) : _int64 {
+        pos : _int64 = from;
+        while(pos < max) {
+            code : _int64 = state.s[pos];
+            if(!chars.is_space(code) && code != 0x0A) { break; }
+            pos++;
+        }
+        return pos;
+    }
+
+    private def link(state: inline_state, silent: bool) : bool {
+        href : string = "";
+        title : string = "";
+        label : string = "";
+        start : _int64 = state.pos;
+        parse_reference : bool = true;
+        if(state.s[state.pos] != '[') { return false; }
+        old_pos : _int64 = state.pos;
+        max : _int64 = state.pos_max;
+        label_start : _int64 = state.pos + 1;
+        label_end : _int64 = parse_link_label(state, state.pos, true);
+        if(label_end < 0) { return false; }
+        pos : _int64 = label_end + 1;
+        if(pos < max && state.s[pos] == '(') {
+            // an inline link
+            parse_reference = false;
+            pos++;
+            pos = skip_link_spaces(state, pos, max);
+            if(pos >= max) { return false; }
+            start = pos;
+            res := link_helpers.parse_link_destination(state.s, pos, state.pos_max);
+            if(res.ok) {
+                href = link_url.normalize(res.text);
+                if(link_url.is_allowed(href)) {
+                    pos = res.pos;
+                } else {
+                    href = "";
+                }
+                start = pos;
+                pos = skip_link_spaces(state, pos, max);
+                title_res := link_helpers.parse_link_title(state.s, pos, state.pos_max, null);
+                if(pos < max && start != pos && title_res.ok) {
+                    title = title_res.text;
+                    pos = title_res.pos;
+                    pos = skip_link_spaces(state, pos, max);
+                }
+            }
+            if(pos >= max || state.s[pos] != ')') {
+                // not a valid inline link after all: try it as a reference
+                parse_reference = true;
+            }
+            pos++;
+        }
+        if(parse_reference) {
+            if(state.env.references.size() == 0) { return false; }
+            if(pos < max && state.s[pos] == '[') {
+                start = pos + 1;
+                pos = parse_link_label(state, pos, false);
+                if(pos >= 0) {
+                    label = chars.slice(state.s, start, pos);
+                    pos++;
+                } else {
+                    pos = label_end + 1;
+                }
+            } else {
+                pos = label_end + 1;
+            }
+            // a collapsed or shortcut reference uses the text as its label
+            if(label == "") { label = chars.slice(state.s, label_start, label_end); }
+            label = chars.normalize_reference(label);
+            ref := state.env.references.at(label);
+            if(ref == null) {
+                state.pos = old_pos;
+                return false;
+            }
+            href = ref!!.href;
+            title = ref!!.title;
+        }
+        if(!silent) {
+            state.pos = label_start;
+            state.pos_max = label_end;
+            token_o := state.push("link_open", "a", 1);
+            token_o.push_attribute("href", href);
+            if(title != "") { token_o.push_attribute("title", title); }
+            if(label != "") { token_o.meta_label = label; }
+            state.link_level++;
+            tokenize(state);
+            state.link_level--;
+            state.push("link_close", "a", -1);
+        }
+        state.pos = pos;
+        state.pos_max = max;
+        return true;
+    }
+
+    private def image(state: inline_state, silent: bool) : bool {
+        href : string = "";
+        title : string = "";
+        label : string = "";
+        old_pos : _int64 = state.pos;
+        max : _int64 = state.pos_max;
+        if(state.s[state.pos] != '!') { return false; }
+        if(state.at(state.pos + 1) != '[') { return false; }
+        label_start : _int64 = state.pos + 2;
+        label_end : _int64 = parse_link_label(state, state.pos + 1, false);
+        if(label_end < 0) { return false; }
+        pos : _int64 = label_end + 1;
+        if(pos < max && state.s[pos] == '(') {
+            pos++;
+            pos = skip_link_spaces(state, pos, max);
+            if(pos >= max) { return false; }
+            start : _int64 = pos;
+            res := link_helpers.parse_link_destination(state.s, pos, state.pos_max);
+            if(res.ok) {
+                href = link_url.normalize(res.text);
+                if(link_url.is_allowed(href)) {
+                    pos = res.pos;
+                } else {
+                    href = "";
+                }
+            }
+            start = pos;
+            pos = skip_link_spaces(state, pos, max);
+            title_res := link_helpers.parse_link_title(state.s, pos, state.pos_max, null);
+            if(pos < max && start != pos && title_res.ok) {
+                title = title_res.text;
+                pos = title_res.pos;
+                pos = skip_link_spaces(state, pos, max);
+            } else {
+                title = "";
+            }
+            if(pos >= max || state.s[pos] != ')') {
+                state.pos = old_pos;
+                return false;
+            }
+            pos++;
+        } else {
+            if(state.env.references.size() == 0) { return false; }
+            if(pos < max && state.s[pos] == '[') {
+                start : _int64 = pos + 1;
+                pos = parse_link_label(state, pos, false);
+                if(pos >= 0) {
+                    label = chars.slice(state.s, start, pos);
+                    pos++;
+                } else {
+                    pos = label_end + 1;
+                }
+            } else {
+                pos = label_end + 1;
+            }
+            if(label == "") { label = chars.slice(state.s, label_start, label_end); }
+            label = chars.normalize_reference(label);
+            ref := state.env.references.at(label);
+            if(ref == null) {
+                state.pos = old_pos;
+                return false;
+            }
+            href = ref!!.href;
+            title = ref!!.title;
+        }
+        if(!silent) {
+            content := chars.slice(state.s, label_start, label_end);
+            children := new list<token>();
+            parse(content, state.env, children);
+            made := state.push("image", "img", 0);
+            made.push_attribute("src", href);
+            made.push_attribute("alt", "");
+            made.children = children;
+            made.content = content;
+            if(title != "") { made.push_attribute("title", title); }
+            if(label != "") { made.meta_label = label; }
+        }
+        state.pos = pos;
+        state.pos_max = max;
+        return true;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* autolinks                                                           */
+    /* ------------------------------------------------------------------ */
+
+    /** true for `scheme:rest` with a scheme of 2 to 32 letters, digits, + . - and nothing < > or control in the rest */
+    private static def is_autolink(s: _int8[], start: _int64, end: _int64) : bool {
+        p : _int64 = start;
+        if(p >= end || !chars.is_letter(s[p])) { return false; }
+        p++;
+        while(p < end && (chars.is_alnum(s[p]) || s[p] == '+' || s[p] == '.' || s[p] == '-')) { p++; }
+        scheme_len : _int64 = p - start;
+        if(scheme_len < 2 || scheme_len > 32) { return false; }
+        if(p >= end || s[p] != ':') { return false; }
+        p++;
+        while(p < end) {
+            c : _int64 = s[p] & 255;
+            if(c == '<' || c == '>' || c <= 0x20) { return false; }
+            p++;
+        }
+        return true;
+    }
+
+    private static def is_email_atom(c: _int64) : bool {
+        return chars.is_alnum(c) || c == '.' || c == '!' || c == '#' || c == '$' || c == '%' || c == '&' || c == 39 || c == '*'
+            || c == '+' || c == '/' || c == '=' || c == '?' || c == '^' || c == '_' || c == 96 || c == '{' || c == '|' || c == '}' || c == '~' || c == '-';
+    }
+
+    /** true for an e-mail address as the specification describes it */
+    private static def is_email(s: _int8[], start: _int64, end: _int64) : bool {
+        p : _int64 = start;
+        while(p < end && is_email_atom(s[p])) { p++; }
+        if(p == start || p >= end || s[p] != '@') { return false; }
+        p++;
+        // labels: [a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])? separated by dots
+        while(true) {
+            label_start : _int64 = p;
+            if(p >= end || !chars.is_alnum(s[p])) { return false; }
+            p++;
+            while(p < end && (chars.is_alnum(s[p]) || s[p] == '-')) { p++; }
+            if(s[p - 1] == '-') { return false; }
+            if(p - label_start > 63) { return false; }
+            if(p >= end) { return true; }
+            if(s[p] != '.') { return false; }
+            p++;
+        }
+        return false;
+    }
+
+    private def autolink(state: inline_state, silent: bool) : bool {
+        pos : _int64 = state.pos;
+        if(state.s[pos] != '<') { return false; }
+        start : _int64 = state.pos;
+        max : _int64 = state.pos_max;
+        while(true) {
+            pos++;
+            if(pos >= max) { return false; }
+            ch : _int64 = state.s[pos];
+            if(ch == '<') { return false; }
+            if(ch == '>') { break; }
+        }
+        url_start : _int64 = start + 1;
+        url_end : _int64 = pos;
+        url := chars.slice(state.s, url_start, url_end);
+        if(is_autolink(state.s, url_start, url_end)) {
+            full_url := link_url.normalize(url);
+            if(!link_url.is_allowed(full_url)) { return false; }
+            if(!silent) {
+                token_o := state.push("link_open", "a", 1);
+                token_o.push_attribute("href", full_url);
+                token_o.markup = "autolink";
+                token_o.info = "auto";
+                token_t := state.push("text", "", 0);
+                token_t.content = link_url.display(url);
+                token_c := state.push("link_close", "a", -1);
+                token_c.markup = "autolink";
+                token_c.info = "auto";
+            }
+            state.pos += url.size() + 2;
+            return true;
+        }
+        if(is_email(state.s, url_start, url_end)) {
+            full_url := link_url.normalize("mailto:" + url);
+            if(!link_url.is_allowed(full_url)) { return false; }
+            if(!silent) {
+                token_o := state.push("link_open", "a", 1);
+                token_o.push_attribute("href", full_url);
+                token_o.markup = "autolink";
+                token_o.info = "auto";
+                token_t := state.push("text", "", 0);
+                token_t.content = link_url.display(url);
+                token_c := state.push("link_close", "a", -1);
+                token_c.markup = "autolink";
+                token_c.info = "auto";
+            }
+            state.pos += url.size() + 2;
+            return true;
+        }
+        return false;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* raw HTML                                                            */
+    /* ------------------------------------------------------------------ */
+
+    /** the end of a comment, processing instruction, declaration or CDATA that starts at `pos`, or -1 */
+    private def scan_special(state: inline_state, pos: _int64) : _int64 {
+        s : _int8[] = state.s;
+        n : _int64 = sizeof(s);
+        start : _int64 = 0;
+        terminator : string = "";
+        if(chars.starts_with(s, pos, n, "<!--", false)) {
+            if(chars.starts_with(s, pos + 4, n, ">", false)) { return pos + 5; }
+            if(chars.starts_with(s, pos + 4, n, "->", false)) { return pos + 6; }
+            start = pos + 4;
+            terminator = "-->";
+        } else if(chars.starts_with(s, pos, n, "<![CDATA[", false)) {
+            start = pos + 9;
+            terminator = "]]>";
+        } else if(state.at(pos + 1) == '?') {
+            start = pos + 2;
+            terminator = "?>";
+        } else if(chars.is_letter(state.at(pos + 2))) {
+            start = pos + 3;
+            terminator = ">";
+        } else {
+            return -1;
+        }
+        if(state.skip_html_special) { return -1; }
+        end : _int64 = chars.index_of(s, start, n, terminator);
+        if(end < 0) {
+            // one flag for all of them: what comes after an unclosed one in this paragraph is text
+            state.skip_html_special = true;
+            return -1;
+        }
+        return end + terminator.size();
+    }
+
+    private def html_inline(state: inline_state, silent: bool) : bool {
+        if(!options.allow_html) { return false; }
+        max : _int64 = state.pos_max;
+        pos : _int64 = state.pos;
+        if(state.s[pos] != '<' || pos + 2 >= max) { return false; }
+        end : _int64 = -1;
+        ch : _int64 = state.s[pos + 1];
+        if(ch == '!' || ch == '?') {
+            end = scan_special(state, pos);
+        } else if(ch == '/' || chars.is_letter(ch)) {
+            end = html_tags.match_open_close(state.s, pos, sizeof(state.s));
+        } else {
+            return false;
+        }
+        if(end < 0) { return false; }
+        if(!silent) {
+            made := state.push("html_inline", "", 0);
+            made.content = chars.slice(state.s, pos, end);
+            if(is_link_open(made.content)) { state.link_level++; }
+            if(is_link_close(made.content)) { state.link_level--; }
+        }
+        state.pos = end;
+        return true;
+    }
+
+    private static def is_link_open(text: string) : bool {
+        s : _int8[] = text.data!!;
+        n : _int64 = sizeof(s);
+        return n >= 3 && s[0] == '<' && (s[1] | 0x20) == 'a' && (s[2] == '>' || chars.is_js_space(chars.point_at(s, 2, n)));
+    }
+
+    private static def is_link_close(text: string) : bool {
+        s : _int8[] = text.data!!;
+        n : _int64 = sizeof(s);
+        if(n < 4 || s[0] != '<' || s[1] != '/' || (s[2] | 0x20) != 'a') { return false; }
+        p := html_tags.skip_js_spaces(s, 3, n);
+        return p < n && s[p] == '>';
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* character references                                                */
+    /* ------------------------------------------------------------------ */
+
+    private def entity(state: inline_state, silent: bool) : bool {
+        pos : _int64 = state.pos;
+        max : _int64 = state.pos_max;
+        if(state.s[pos] != '&') { return false; }
+        if(pos + 1 >= max) { return false; }
+        end := chars.entity_end(state.s, pos, max, 31);
+        if(end < 0) { return false; }
+        if(state.s[pos + 1] == '#') {
+            decoded := chars.decode_entity(state.s, pos, end, true);
+            if(decoded == null) { return false; }
+            if(!silent) {
+                made := state.push("text_special", "", 0);
+                made.content = decoded!!;
+                made.markup = chars.slice(state.s, pos, end);
+                made.info = "entity";
+            }
+            state.pos = end;
+            return true;
+        }
+        decoded := chars.decode_entity(state.s, pos, end, false);
+        if(decoded == null) { return false; }
+        if(!silent) {
+            made := state.push("text_special", "", 0);
+            made.content = decoded!!;
+            made.markup = chars.slice(state.s, pos, end);
+            made.info = "entity";
+        }
+        state.pos = end;
+        return true;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* footnotes                                                           */
+    /* ------------------------------------------------------------------ */
+
+    private def footnote_inline(state: inline_state, silent: bool) : bool {
+        max : _int64 = state.pos_max;
+        start : _int64 = state.pos;
+        if(start + 2 >= max) { return false; }
+        if(state.s[start] != '^') { return false; }
+        if(state.s[start + 1] != '[') { return false; }
+        label_start : _int64 = start + 2;
+        label_end : _int64 = parse_link_label(state, start + 1, false);
+        if(label_end < 0) { return false; }
+        if(!silent) {
+            if(state.env.footnotes == null) { state.env.footnotes = new list<footnote_entry>(); }
+            notes := state.env.footnotes!!;
+            footnote_id : _int64 = notes.size();
+            children := new list<token>();
+            content := chars.slice(state.s, label_start, label_end);
+            parse(content, state.env, children);
+            made := state.push("footnote_ref", "", 0);
+            made.meta_id = footnote_id;
+            entry := new footnote_entry("");
+            entry.content = content;
+            entry.tokens = children;
+            notes.add(entry);
+        }
+        state.pos = label_end + 1;
+        state.pos_max = max;
+        return true;
+    }
+
+    private def footnote_ref(state: inline_state, silent: bool) : bool {
+        max : _int64 = state.pos_max;
+        start : _int64 = state.pos;
+        if(start + 3 > max) { return false; }
+        if(state.env.footnote_refs == null) { return false; }
+        if(state.s[start] != '[') { return false; }
+        if(state.s[start + 1] != '^') { return false; }
+        pos : _int64 = start + 2;
+        while(pos < max) {
+            if(state.s[pos] == 0x20) { return false; }
+            if(state.s[pos] == 0x0A) { return false; }
+            if(state.s[pos] == ']') { break; }
+            pos++;
+        }
+        if(pos == start + 2) { return false; }
+        if(pos >= max) { return false; }
+        pos++;
+        label := chars.slice(state.s, start + 2, pos - 1);
+        refs := state.env.footnote_refs!!;
+        if(!refs.contains_key(":" + label)) { return false; }
+        if(!silent) {
+            if(state.env.footnotes == null) { state.env.footnotes = new list<footnote_entry>(); }
+            notes := state.env.footnotes!!;
+            footnote_id : _int64 = refs.at(":" + label)!!;
+            if(footnote_id < 0) {
+                footnote_id = notes.size();
+                notes.add(new footnote_entry(label));
+                refs.put(":" + label, footnote_id);
+            }
+            sub_id : _int64 = notes.at(footnote_id).count;
+            notes.at(footnote_id).count++;
+            made := state.push("footnote_ref", "", 0);
+            made.meta_id = footnote_id;
+            made.meta_sub_id = sub_id;
+            made.meta_label = label;
+        }
+        state.pos = pos;
+        state.pos_max = max;
+        return true;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* the second pass: pairs, tags, joined fragments                      */
+    /* ------------------------------------------------------------------ */
+
+    /** finds, for every closing delimiter, the opener it belongs to (the specification's algorithm with cmark's bounds) */
+    private def process_delimiters(delimiters: list<delimiter>) {
+        max : _int64 = delimiters.size();
+        if(max == 0) { return; }
+        // openers_bottom: for each marker, six lower bounds (can the closer open? x length modulo 3)
+        bottoms := new hash_map<_int64, opener_bounds>();
+        header_idx : _int64 = 0;
+        last_token_idx : _int64 = -2;
+        jumps := new _int64[max];
+        for(closer_idx : _int64 = 0; closer_idx < max; closer_idx++) {
+            closer := delimiters.at(closer_idx);
+            jumps[closer_idx] = 0;
+            // the same run: adjacent tokens with the same marker
+            if(delimiters.at(header_idx).marker != closer.marker || last_token_idx != closer.token - 1) {
+                header_idx = closer_idx;
+            }
+            last_token_idx = closer.token;
+            if(!closer.close) { continue; }
+            if(!bottoms.contains_key(closer.marker)) {
+                bottoms.put(closer.marker, new opener_bounds());
+            }
+            bounds : _int64[] = bottoms.at(closer.marker)!!.lower;
+            min_opener_idx : _int64 = bounds[(closer.open ? 3 : 0) + (closer.length % 3)];
+            opener_idx : _int64 = header_idx - jumps[header_idx] - 1;
+            new_min_opener_idx : _int64 = opener_idx;
+            while(opener_idx > min_opener_idx) {
+                opener := delimiters.at(opener_idx);
+                if(opener.marker == closer.marker && opener.open && opener.end < 0) {
+                    is_odd_match : bool = false;
+                    // the rule of three: a delimiter that can both open and close
+                    if(opener.close || closer.open) {
+                        if((opener.length + closer.length) % 3 == 0) {
+                            if(opener.length % 3 != 0 || closer.length % 3 != 0) {
+                                is_odd_match = true;
+                            }
+                        }
+                    }
+                    if(!is_odd_match) {
+                        last_jump : _int64 = 0;
+                        if(opener_idx > 0 && !delimiters.at(opener_idx - 1).open) {
+                            last_jump = jumps[opener_idx - 1] + 1;
+                        }
+                        jumps[closer_idx] = closer_idx - opener_idx + last_jump;
+                        jumps[opener_idx] = last_jump;
+                        closer.open = false;
+                        opener.end = closer_idx;
+                        opener.close = false;
+                        new_min_opener_idx = -1;
+                        last_token_idx = -2;
+                        break;
+                    }
+                }
+                opener_idx -= jumps[opener_idx] + 1;
+            }
+            if(new_min_opener_idx != -1) {
+                bounds[(closer.open ? 3 : 0) + (closer.length % 3)] = new_min_opener_idx;
+            }
+        }
+    }
+
+    private def balance_pairs(state: inline_state) {
+        process_delimiters(state.delimiters);
+        for(i : _int64 = 0; i < state.tokens_meta.size(); i++) {
+            inner := state.tokens_meta.at(i);
+            if(inner != null) { process_delimiters(inner!!); }
+        }
+    }
+
+    private def emphasis_pairs(state: inline_state, delimiters: list<delimiter>) {
+        max : _int64 = delimiters.size();
+        i : _int64 = max - 1;
+        while(i >= 0) {
+            start_delim := delimiters.at(i);
+            if(start_delim.marker != '_' && start_delim.marker != '*') { i--; continue; }
+            if(start_delim.end == -1) { i--; continue; }
+            end_delim := delimiters.at(start_delim.end);
+            // two adjacent matched pairs with the same marker are one <strong>
+            is_strong : bool = i > 0
+                && delimiters.at(i - 1).end == start_delim.end + 1
+                && delimiters.at(i - 1).marker == start_delim.marker
+                && delimiters.at(i - 1).token == start_delim.token - 1
+                && delimiters.at(start_delim.end + 1).token == end_delim.token + 1;
+            ch := chars.repeat(start_delim.marker, 1);
+            token_o := state.tokens.at(start_delim.token);
+            token_o.kind = is_strong ? "strong_open" : "em_open";
+            token_o.tag = is_strong ? "strong" : "em";
+            token_o.nesting = 1;
+            token_o.markup = is_strong ? ch + ch : ch;
+            token_o.content = "";
+            token_c := state.tokens.at(end_delim.token);
+            token_c.kind = is_strong ? "strong_close" : "em_close";
+            token_c.tag = is_strong ? "strong" : "em";
+            token_c.nesting = -1;
+            token_c.markup = is_strong ? ch + ch : ch;
+            token_c.content = "";
+            if(is_strong) {
+                state.tokens.at(delimiters.at(i - 1).token).content = "";
+                state.tokens.at(delimiters.at(start_delim.end + 1).token).content = "";
+                i--;
+            }
+            i--;
+        }
+    }
+
+    private def emphasis_post_process(state: inline_state) {
+        emphasis_pairs(state, state.delimiters);
+        for(i : _int64 = 0; i < state.tokens_meta.size(); i++) {
+            inner := state.tokens_meta.at(i);
+            if(inner != null) { emphasis_pairs(state, inner!!); }
+        }
+    }
+
+    private def strikethrough_pairs(state: inline_state, delimiters: list<delimiter>) {
+        lone_markers := new list<_int64>();
+        max : _int64 = delimiters.size();
+        for(i : _int64 = 0; i < max; i++) {
+            start_delim := delimiters.at(i);
+            if(start_delim.marker != '~') { continue; }
+            if(start_delim.end == -1) { continue; }
+            end_delim := delimiters.at(start_delim.end);
+            token_o := state.tokens.at(start_delim.token);
+            token_o.kind = "s_open";
+            token_o.tag = "s";
+            token_o.nesting = 1;
+            token_o.markup = "~~";
+            token_o.content = "";
+            token_c := state.tokens.at(end_delim.token);
+            token_c.kind = "s_close";
+            token_c.tag = "s";
+            token_c.nesting = -1;
+            token_c.markup = "~~";
+            token_c.content = "";
+            before := state.tokens.at(end_delim.token - 1);
+            if(before.kind == "text" && before.content == "~") {
+                lone_markers.add(end_delim.token - 1);
+            }
+        }
+        // an odd run "~~~~~" was split as "~" + "~~" + "~~": the lone marker moves after the closing tags
+        while(lone_markers.size() > 0) {
+            i : _int64 = lone_markers.pop_last();
+            j : _int64 = i + 1;
+            while(j < state.tokens.size() && state.tokens.at(j).kind == "s_close") { j++; }
+            j--;
+            if(i != j) {
+                moved := state.tokens.at(j);
+                state.tokens.put(j, state.tokens.at(i));
+                state.tokens.put(i, moved);
+            }
+        }
+    }
+
+    private def strikethrough_post_process(state: inline_state) {
+        strikethrough_pairs(state, state.delimiters);
+        for(i : _int64 = 0; i < state.tokens_meta.size(); i++) {
+            inner := state.tokens_meta.at(i);
+            if(inner != null) { strikethrough_pairs(state, inner!!); }
+        }
+    }
+
+    /** joins adjacent text tokens (the markers that paired with nothing) and recounts the levels */
+    private def fragments_join(state: inline_state) {
+        tokens := state.tokens;
+        max : _int64 = tokens.size();
+        level : _int64 = 0;
+        last : _int64 = 0;
+        for(curr : _int64 = 0; curr < max; curr++) {
+            t := tokens.at(curr);
+            if(t.nesting < 0) { level--; }
+            t.level = level;
+            if(t.nesting > 0) { level++; }
+            if(t.kind == "text" && curr + 1 < max && tokens.at(curr + 1).kind == "text") {
+                tokens.at(curr + 1).content = t.content + tokens.at(curr + 1).content;
+            } else {
+                if(curr != last) { tokens.put(last, t); }
+                last++;
+            }
+        }
+        while(tokens.size() > last) { tokens.pop_last(); }
+    }
+}

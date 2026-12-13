@@ -1,0 +1,254 @@
+mod markdown;
+
+import ( std.io )
+
+/**
+ * The block parser's view of the source while it works: the lines as offsets into the bytes (`b_marks`, `e_marks`),
+ * each line's indentation with tabs expanded (`s_count`) and in characters (`t_shift`), and the state the rules
+ * change and restore (`blk_indent`, `tight`, `list_indent`, `parent_type`, `level`). markdown-it's StateBlock.
+ *
+ * Block quotes and lists narrow a line by moving its `b_marks` past the marker; `bs_count` remembers how many
+ * virtual spaces came before the new start, so a tab after it still expands to the right width.
+ */
+class block_state {
+    /** the source as bytes */
+    s : _int8[];
+    /** how many bytes */
+    n : _int64;
+    md : md_parser;
+    env : parse_env;
+    tokens : list<token>;
+    /** where each line begins */
+    b_marks : _int64[];
+    /** where each line ends (the position of its line end) */
+    e_marks : _int64[];
+    /** the position of the first character that is not a space or tab, counted from the line's start */
+    t_shift : _int64[];
+    /** the indent of each line, tabs expanded */
+    s_count : _int64[];
+    /** virtual spaces in front of a line whose start was moved (block quotes) */
+    bs_count : _int64[];
+    /** the indent the content of the current block must have */
+    blk_indent : _int64 = 0;
+    /** the line the parser is at */
+    line : _int64 = 0;
+    /** the number of lines */
+    line_max : _int64 = 0;
+    /** no empty line was seen before the current block (lists use it) */
+    tight : bool = false;
+    /** the indent of the list being parsed, -1 outside a list */
+    list_indent : _int64 = -1;
+    /** "root", "blockquote", "list", "paragraph", "reference", "table", "footnote" */
+    parent_type : string = "root";
+    /** the nesting depth */
+    level : _int64 = 0;
+
+    block_state(src: _int8[], md: md_parser, env: parse_env, tokens: list<token>) {
+        self->s = src;
+        self->n = sizeof(src);
+        self->md = md;
+        self->env = env;
+        self->tokens = tokens;
+        count : _int64 = 0;
+        for(i : _int64 = 0; i < n; i++) {
+            if(s[i] == 0x0A || i == n - 1) { count++; }
+        }
+        b_marks = new _int64[count + 1];
+        e_marks = new _int64[count + 1];
+        t_shift = new _int64[count + 1];
+        s_count = new _int64[count + 1];
+        bs_count = new _int64[count + 1];
+        start : _int64 = 0;
+        indent : _int64 = 0;
+        offset : _int64 = 0;
+        indent_found : bool = false;
+        at : _int64 = 0;
+        pos : _int64 = 0;
+        while(pos < n) {
+            ch : _int64 = s[pos];
+            if(!indent_found) {
+                if(ch == 0x20 || ch == 0x09) {
+                    indent++;
+                    if(ch == 0x09) {
+                        offset += 4 - offset % 4;
+                    } else {
+                        offset++;
+                    }
+                    pos++;
+                    continue;
+                } else {
+                    indent_found = true;
+                }
+            }
+            if(ch == 0x0A || pos == n - 1) {
+                if(ch != 0x0A) { pos++; }
+                b_marks[at] = start;
+                e_marks[at] = pos;
+                t_shift[at] = indent;
+                s_count[at] = offset;
+                bs_count[at] = 0;
+                at++;
+                indent_found = false;
+                indent = 0;
+                offset = 0;
+                start = pos + 1;
+            }
+            pos++;
+        }
+        // a fake line at the end keeps the bounds checks simple
+        b_marks[count] = n;
+        e_marks[count] = n;
+        t_shift[count] = 0;
+        s_count[count] = 0;
+        bs_count[count] = 0;
+        line_max = count;
+    }
+
+    /** adds a block token and keeps the level */
+    def push(kind: string, tag: string, nesting: _int64) : token {
+        made := new token(kind, tag, nesting);
+        made.block = true;
+        if(nesting < 0) { level--; }
+        made.level = level;
+        if(nesting > 0) { level++; }
+        tokens.add(made);
+        return made;
+    }
+
+    /** true when the line has nothing but spaces and tabs */
+    def is_empty(at: _int64) : bool {
+        return b_marks[at] + t_shift[at] >= e_marks[at];
+    }
+
+    /** the first line from `from` that is not empty (or line_max) */
+    def skip_empty_lines(from: _int64) : _int64 {
+        f : _int64 = from;
+        while(f < line_max) {
+            if(b_marks[f] + t_shift[f] < e_marks[f]) { break; }
+            f++;
+        }
+        return f;
+    }
+
+    /** the first position from `pos` that is not a space or tab */
+    def skip_spaces(pos: _int64) : _int64 {
+        p : _int64 = pos;
+        while(p < n && (s[p] == 0x20 || s[p] == 0x09)) { p++; }
+        return p;
+    }
+
+    /** backwards from `pos`: the position after the last character that is not a space or tab, not below `min` */
+    def skip_spaces_back(pos: _int64, min: _int64) : _int64 {
+        p : _int64 = pos;
+        if(p <= min) { return p; }
+        while(p > min) {
+            p--;
+            if(!(s[p] == 0x20 || s[p] == 0x09)) { return p + 1; }
+        }
+        return p;
+    }
+
+    /** the first position from `pos` whose byte is not `code` */
+    def skip_chars(pos: _int64, code: _int64) : _int64 {
+        p : _int64 = pos;
+        while(p < n && s[p] == code) { p++; }
+        return p;
+    }
+
+    /** backwards from `pos`: the position after the last byte that is not `code`, not below `min` */
+    def skip_chars_back(pos: _int64, code: _int64, min: _int64) : _int64 {
+        p : _int64 = pos;
+        if(p <= min) { return p; }
+        while(p > min) {
+            p--;
+            if(code != s[p]) { return p + 1; }
+        }
+        return p;
+    }
+
+    /** the text of the lines begin .. end - 1 with `indent` columns taken off each, the last line end kept when `keep_last_lf` */
+    def get_lines(begin: _int64, end: _int64, indent: _int64, keep_last_lf: bool) : string {
+        if(begin >= end) { return ""; }
+        buf := new char_buffer(128);
+        for(at : _int64 = begin; at < end; at++) {
+            line_indent : _int64 = 0;
+            line_start : _int64 = b_marks[at];
+            first : _int64 = line_start;
+            last : _int64 = 0;
+            if(at + 1 < end || keep_last_lf) {
+                last = e_marks[at] + 1;
+            } else {
+                last = e_marks[at];
+            }
+            if(last > n) { last = n; }
+            while(first < last && line_indent < indent) {
+                ch : _int64 = s[first];
+                if(ch == 0x20 || ch == 0x09) {
+                    if(ch == 0x09) {
+                        line_indent += 4 - (line_indent + bs_count[at]) % 4;
+                    } else {
+                        line_indent++;
+                    }
+                } else if(first - line_start < t_shift[at]) {
+                    // the marker of a block quote or list, masked to look like a space
+                    line_indent++;
+                } else {
+                    break;
+                }
+                first++;
+            }
+            if(line_indent > indent) {
+                // a tab expanded only partly: '\t\tfoo' with indent 2 is '  \tfoo'
+                buf.append_repeated(0x20, line_indent - indent);
+            }
+            buf.append_range(s, first, last);
+        }
+        return buf.build();
+    }
+
+    /** the byte at `pos`, or -1 past the end */
+    def at(pos: _int64) : _int64 {
+        if(pos >= n || pos < 0) { return -1; }
+        return s[pos];
+    }
+}
+
+/** a link reference definition: where it points and its title */
+class link_reference {
+    href : string;
+    title : string;
+
+    link_reference(href: string, title: string) {
+        self->href = href;
+        self->title = title;
+    }
+}
+
+/** one footnote while a document is parsed: its label (or "" for an inline note), how often it was referred to, and for an inline note its tokens */
+class footnote_entry {
+    label : string;
+    count : _int64 = 0;
+    content : string = "";
+    tokens : list<token>? = null;
+
+    footnote_entry(label: string) {
+        self->label = label;
+    }
+}
+
+/** what the whole document knows while it is parsed: the reference definitions and the footnotes (markdown-it's env) */
+class parse_env {
+    /** the reference definitions, by normalized label */
+    references : hash_map<string, link_reference> = new hash_map<string, link_reference>();
+    /** a footnote label (as written, with ":" in front) -> its number in `footnotes`, or -1 when defined but not yet referred to */
+    footnote_refs : hash_map<string, _int64>? = null;
+    /** the footnotes in the order of their first reference */
+    footnotes : list<footnote_entry>? = null;
+    /** the parser this document is parsed by (set by it) */
+    parser : md_parser? = null;
+
+    /** true when a reference definition with that label exists */
+    def has_reference(label: string) : bool {
+        return references.contains_key(label);
+    }
+}

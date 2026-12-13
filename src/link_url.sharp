@@ -1,0 +1,454 @@
+mod markdown;
+
+import ( std.io, std.text )
+
+/**
+ * How a link destination becomes the `href` that is written, and the text an autolink shows: markdown-it's
+ * normalizeLink, normalizeLinkText and validateLink, with the url library it uses (mdurl) and the punycode step.
+ *
+ *     link_url.normalize("http://☃.net/a b");       // "http://xn--n3h.net/a%20b"
+ *     link_url.display("http://xn--n3h.net/%CE%B1"); // "http://☃.net/α"
+ *     link_url.is_allowed("javascript:alert(1)");    // false
+ *
+ * `normalize` percent-encodes what is not allowed in a URL and keeps what is already encoded; the host of an
+ * http, https or mailto link (or a link without a scheme) is written in punycode. `is_allowed` refuses the
+ * javascript, vbscript, file and data schemes, except data: images (gif, png, jpeg, webp).
+ */
+class link_url {
+    /** the characters that stay as they are when a link is encoded, besides letters and digits */
+    private static const encode_keep : string = ";/?:@&=+$,-_.!~*'()#";
+    /** the characters that stay encoded when the text of a link is decoded */
+    private static const decode_keep : string = ";/?:@&=+$,#%";
+
+    /** the destination as it is written into `href` */
+    static def normalize(url: string) : string {
+        parsed := new url_parts(url);
+        if(parsed.hostname != "" && (parsed.protocol == "" || parsed.protocol == "http:" || parsed.protocol == "https:" || parsed.protocol == "mailto:")) {
+            parsed.hostname = to_punycode(parsed.hostname);
+        }
+        parsed.auth = encode(parsed.auth);
+        parsed.hostname = encode(parsed.hostname);
+        parsed.pathname = encode(parsed.pathname);
+        parsed.search = encode(parsed.search);
+        parsed.hash = encode(parsed.hash);
+        return parsed.format();
+    }
+
+    /** the destination as an autolink shows it: decoded for people */
+    static def display(url: string) : string {
+        parsed := new url_parts(url);
+        if(parsed.hostname != "" && (parsed.protocol == "" || parsed.protocol == "http:" || parsed.protocol == "https:" || parsed.protocol == "mailto:")) {
+            parsed.hostname = from_punycode(parsed.hostname);
+        }
+        return decode(parsed.format(), decode_keep);
+    }
+
+    /** false for the schemes that run code or read files: javascript, vbscript, file, and data other than images */
+    static def is_allowed(url: string) : bool {
+        lower := chars.ascii_lower(chars.js_trim(url));
+        if(lower.starts_with("vbscript:") || lower.starts_with("javascript:") || lower.starts_with("file:")) { return false; }
+        if(lower.starts_with("data:")) {
+            return lower.starts_with("data:image/gif;") || lower.starts_with("data:image/png;")
+                || lower.starts_with("data:image/jpeg;") || lower.starts_with("data:image/webp;");
+        }
+        return true;
+    }
+
+    /** percent-encodes everything but letters, digits and `encode_keep`; a correct %XX stays */
+    static def encode(text: string) : string {
+        if(text == "") { return text; }
+        s : _int8[] = text.data!!;
+        n : _int64 = sizeof(s);
+        keep : _int8[] = encode_keep.data!!;
+        buf := new char_buffer(n + 8);
+        for(i : _int64 = 0; i < n; i++) {
+            c : _int64 = s[i] & 255;
+            if(c == '%' && i + 2 < n && chars.is_hex(s[i + 1]) && chars.is_hex(s[i + 2])) {
+                buf.append_range(s, i, i + 3);
+                i += 2;
+                continue;
+            }
+            if(c < 128) {
+                if(chars.is_alnum(c) || chars.index_of_char(keep, 0, sizeof(keep), c) >= 0) {
+                    buf.append_char(c);
+                    continue;
+                }
+            }
+            append_hex(buf, c);
+        }
+        return buf.build();
+    }
+
+    private static def append_hex(buf: char_buffer, c: _int64) {
+        digits : string = "0123456789ABCDEF";
+        d : _int8[] = digits.data!!;
+        buf.append_char('%');
+        buf.append_char(d[c >> 4]);
+        buf.append_char(d[c & 15]);
+    }
+
+    /** decodes %XX sequences to text (UTF-8 checked as mdurl does it), leaving the characters in `keep` encoded */
+    static def decode(text: string, keep: string) : string {
+        s : _int8[] = text.data!!;
+        n : _int64 = sizeof(s);
+        k : _int8[] = keep.data!!;
+        buf := new char_buffer(n);
+        i : _int64 = 0;
+        while(i < n) {
+            if(s[i] != '%' || i + 2 >= n || !chars.is_hex(s[i + 1]) || !chars.is_hex(s[i + 2])) {
+                buf.append_char(s[i]);
+                i++;
+                continue;
+            }
+            // a run of %XX sequences
+            end : _int64 = i;
+            while(end + 2 < n && s[end] == '%' && chars.is_hex(s[end + 1]) && chars.is_hex(s[end + 2])) { end += 3; }
+            decode_run(buf, s, i, end, k);
+            i = end;
+        }
+        return buf.build();
+    }
+
+    private static def byte_at(s: _int8[], p: _int64) : _int64 {
+        return chars.hex_value(s[p + 1]) * 16 + chars.hex_value(s[p + 2]);
+    }
+
+    private static def decode_run(buf: char_buffer, s: _int8[], from: _int64, to: _int64, keep: _int8[]) {
+        i : _int64 = from;
+        l : _int64 = to - from;
+        while(i < to) {
+            b1 : _int64 = byte_at(s, i);
+            if(b1 < 0x80) {
+                if(chars.index_of_char(keep, 0, sizeof(keep), b1) >= 0) {
+                    append_hex(buf, b1);
+                } else {
+                    buf.append_char(b1);
+                }
+                i += 3;
+                continue;
+            }
+            rel : _int64 = i - from;
+            if((b1 & 0xE0) == 0xC0 && rel + 3 < l) {
+                b2 : _int64 = byte_at(s, i + 3);
+                if((b2 & 0xC0) == 0x80) {
+                    chr : _int64 = ((b1 << 6) & 0x7C0) | (b2 & 0x3F);
+                    if(chr < 0x80) {
+                        buf.append(chars.replacement); buf.append(chars.replacement);
+                    } else {
+                        chars.append_point(buf, chr);
+                    }
+                    i += 6;
+                    continue;
+                }
+            }
+            if((b1 & 0xF0) == 0xE0 && rel + 6 < l) {
+                b2 : _int64 = byte_at(s, i + 3);
+                b3 : _int64 = byte_at(s, i + 6);
+                if((b2 & 0xC0) == 0x80 && (b3 & 0xC0) == 0x80) {
+                    chr : _int64 = ((b1 << 12) & 0xF000) | ((b2 << 6) & 0xFC0) | (b3 & 0x3F);
+                    if(chr < 0x800 || (chr >= 0xD800 && chr <= 0xDFFF)) {
+                        buf.append(chars.replacement); buf.append(chars.replacement); buf.append(chars.replacement);
+                    } else {
+                        chars.append_point(buf, chr);
+                    }
+                    i += 9;
+                    continue;
+                }
+            }
+            if((b1 & 0xF8) == 0xF0 && rel + 9 < l) {
+                b2 : _int64 = byte_at(s, i + 3);
+                b3 : _int64 = byte_at(s, i + 6);
+                b4 : _int64 = byte_at(s, i + 9);
+                if((b2 & 0xC0) == 0x80 && (b3 & 0xC0) == 0x80 && (b4 & 0xC0) == 0x80) {
+                    chr : _int64 = ((b1 << 18) & 0x1C0000) | ((b2 << 12) & 0x3F000) | ((b3 << 6) & 0xFC0) | (b4 & 0x3F);
+                    if(chr < 0x10000 || chr > 0x10FFFF) {
+                        buf.append(chars.replacement); buf.append(chars.replacement); buf.append(chars.replacement); buf.append(chars.replacement);
+                    } else {
+                        chars.append_point(buf, chr);
+                    }
+                    i += 12;
+                    continue;
+                }
+            }
+            buf.append(chars.replacement);
+            i += 3;
+        }
+    }
+
+    /** every label of `host` that has a character outside ASCII in punycode with "xn--" in front (the part before an "@" is left alone) */
+    static def to_punycode(host: string) : string {
+        at := io_strings.last_index_of(host, '@');
+        head : string = "";
+        domain : string = host;
+        if(at >= 0) {
+            head = io_strings.slice(host, 0, at + 1);
+            domain = io_strings.slice_from(host, at + 1);
+        }
+        labels := split_labels(domain);
+        out := new string_builder("");
+        for(i : _int64 = 0; i < labels.size(); i++) {
+            if(i > 0) { out.append("."); }
+            label := labels.at(i);
+            if(is_ascii(label)) {
+                out.append(label);
+            } else {
+                try {
+                    out.append("xn--" + idna.punycode_encode(label));
+                } catch(e: exception) {
+                    return host;
+                }
+            }
+        }
+        return head + out.build();
+    }
+
+    /** every "xn--" label of `host` decoded; the host itself when one of them is not punycode */
+    static def from_punycode(host: string) : string {
+        at := io_strings.last_index_of(host, '@');
+        head : string = "";
+        domain : string = host;
+        if(at >= 0) {
+            head = io_strings.slice(host, 0, at + 1);
+            domain = io_strings.slice_from(host, at + 1);
+        }
+        labels := split_labels(domain);
+        out := new string_builder("");
+        for(i : _int64 = 0; i < labels.size(); i++) {
+            if(i > 0) { out.append("."); }
+            label := labels.at(i);
+            if(chars.ascii_lower(label).starts_with("xn--")) {
+                try {
+                    out.append(idna.punycode_decode(io_strings.slice_from(label, 4)));
+                } catch(e: exception) {
+                    return host;
+                }
+            } else {
+                out.append(label);
+            }
+        }
+        return head + out.build();
+    }
+
+    /** the labels of a domain: split at "." and at the ideographic and full width stops */
+    private static def split_labels(domain: string) : list<string> {
+        s : _int8[] = domain.data!!;
+        n : _int64 = sizeof(s);
+        result := new list<string>();
+        start : _int64 = 0;
+        i : _int64 = 0;
+        while(i < n) {
+            w := chars.width_at(s, i, n);
+            p := chars.point_at(s, i, n);
+            if(p == 0x2E || p == 0x3002 || p == 0xFF0E || p == 0xFF61) {
+                result.add(chars.slice(s, start, i));
+                start = i + w;
+            }
+            i += w;
+        }
+        result.add(chars.slice(s, start, n));
+        return result;
+    }
+
+    private static def is_ascii(text: string) : bool {
+        s : _int8[] = text.data!!;
+        for(i : _int64 = 0; i < sizeof(s); i++) {
+            if(s[i] < 0) { return false; }
+        }
+        return true;
+    }
+}
+
+/**
+ * A URL taken apart the way mdurl.parse does it (with slashesDenoteHost), and put back together by format():
+ * protocol, slashes, auth, hostname, port, pathname, search, hash. Only the hostname is treated specially by
+ * the normalization; the rest is carried so that format() gives the text back unchanged.
+ */
+class url_parts {
+    protocol : string = "";
+    slashes : bool = false;
+    auth : string = "";
+    port : string = "";
+    hostname : string = "";
+    hash : string = "";
+    search : string = "";
+    pathname : string = "";
+
+    url_parts(url: string) {
+        parse(chars.js_trim(url));
+    }
+
+    private static def is_hostless(proto: string) : bool {
+        return proto == "javascript" || proto == "javascript:";
+    }
+
+    private static def is_slashed(proto: string) : bool {
+        return proto == "http" || proto == "https" || proto == "ftp" || proto == "gopher" || proto == "file"
+            || proto == "http:" || proto == "https:" || proto == "ftp:" || proto == "gopher:" || proto == "file:";
+    }
+
+    private def parse(url: string) {
+        rest : string = url;
+        proto : string = "";
+        lower_proto : string = "";
+        s : _int8[] = rest.data!!;
+        n : _int64 = sizeof(s);
+        // the protocol: letters, digits, . + - then a colon
+        p : _int64 = 0;
+        while(p < n && (chars.is_alnum(s[p]) || s[p] == '.' || s[p] == '+' || s[p] == '-')) { p++; }
+        if(p > 0 && p < n && s[p] == ':') {
+            proto = chars.slice(s, 0, p + 1);
+            lower_proto = chars.ascii_lower(proto);
+            protocol = proto;
+            rest = io_strings.slice_from(rest, p + 1);
+        }
+        has_slashes : bool = rest.starts_with("//");
+        if(has_slashes && !(proto != "" && is_hostless(proto))) {
+            rest = io_strings.slice_from(rest, 2);
+            slashes = true;
+        } else {
+            has_slashes = false;
+        }
+        if(!is_hostless(proto) && (has_slashes || (proto != "" && !is_slashed(proto)))) {
+            r : _int8[] = rest.data!!;
+            rn : _int64 = sizeof(r);
+            host_end : _int64 = -1;
+            for(i : _int64 = 0; i < rn; i++) {
+                c : _int64 = r[i];
+                if(c == '/' || c == '?' || c == '#') { host_end = i; break; }
+            }
+            at_sign : _int64 = -1;
+            limit : _int64 = host_end == -1 ? rn - 1 : host_end;
+            for(i : _int64 = limit; i >= 0; i--) {
+                if(r[i] == '@') { at_sign = i; break; }
+            }
+            if(at_sign != -1) {
+                auth = chars.slice(r, 0, at_sign);
+                rest = io_strings.slice_from(rest, at_sign + 1);
+                r = rest.data!!;
+                rn = sizeof(r);
+            }
+            host_end = -1;
+            for(i : _int64 = 0; i < rn; i++) {
+                if(is_non_host_char(r[i])) { host_end = i; break; }
+            }
+            if(host_end == -1) { host_end = rn; }
+            if(host_end > 0 && r[host_end - 1] == ':') { host_end--; }
+            host : string = chars.slice(r, 0, host_end);
+            rest = chars.slice(r, host_end, rn);
+            parse_host(host);
+            ipv6 : bool = hostname.starts_with("[") && hostname.ends_with("]");
+            if(!ipv6) {
+                parts := io_strings.split(hostname, '.');
+                for(i : _int64 = 0; i < parts.size(); i++) {
+                    part := parts.at(i);
+                    if(part == "") { continue; }
+                    if(!is_host_part(part)) {
+                        folded := fold_part(part);
+                        if(!is_host_part(folded)) {
+                            valid := new list<string>();
+                            for(k : _int64 = 0; k < i; k++) { valid.add(parts.at(k)); }
+                            not_host := new list<string>();
+                            for(k : _int64 = i + 1; k < parts.size(); k++) { not_host.add(parts.at(k)); }
+                            good : _int64 = host_part_start(part);
+                            valid.add(io_strings.slice(part, 0, good));
+                            not_host.insert(0, io_strings.slice_from(part, good));
+                            if(not_host.size() > 0) {
+                                rest = io_strings.join(not_host, ".") + rest;
+                            }
+                            hostname = io_strings.join(valid, ".");
+                            break;
+                        }
+                    }
+                }
+            }
+            if(hostname.size() > 255) {
+                hostname = "";
+            }
+            if(ipv6) {
+                hostname = io_strings.slice(hostname, 1, hostname.size() - 1);
+            }
+        }
+        hash_at := io_strings.index_of(rest, '#');
+        if(hash_at != -1) {
+            hash = io_strings.slice_from(rest, hash_at);
+            rest = io_strings.slice(rest, 0, hash_at);
+        }
+        qm := io_strings.index_of(rest, '?');
+        if(qm != -1) {
+            search = io_strings.slice_from(rest, qm);
+            rest = io_strings.slice(rest, 0, qm);
+        }
+        if(rest != "") { pathname = rest; }
+    }
+
+    private def parse_host(host: string) {
+        h : _int8[] = host.data!!;
+        n : _int64 = sizeof(h);
+        // a port: a colon and digits at the end
+        p : _int64 = n;
+        while(p > 0 && chars.is_digit(h[p - 1])) { p--; }
+        if(p > 0 && h[p - 1] == ':') {
+            if(p < n) { port = chars.slice(h, p, n); }
+            n = p - 1;
+        }
+        if(n > 0) { hostname = chars.slice(h, 0, n); }
+    }
+
+    private static def is_non_host_char(c: _int64) : bool {
+        return c == '%' || c == '/' || c == '?' || c == ';' || c == '#' || c == 39 || c == '{' || c == '}' || c == '|'
+            || c == '\\' || c == '^' || c == 96 || c == '<' || c == '>' || c == '"' || c == ' ' || c == '\r' || c == '\n' || c == '\t';
+    }
+
+    /** true when `part` is [+a-z0-9A-Z_-]{0,63} */
+    private static def is_host_part(part: string) : bool {
+        s : _int8[] = part.data!!;
+        n : _int64 = sizeof(s);
+        if(n > 63) { return false; }
+        for(i : _int64 = 0; i < n; i++) {
+            if(!is_host_part_char(s[i])) { return false; }
+        }
+        return true;
+    }
+
+    private static def is_host_part_char(c: _int64) : bool {
+        return chars.is_alnum(c) || c == '+' || c == '_' || c == '-';
+    }
+
+    /** `part` with every byte above 127 written as "x" */
+    private static def fold_part(part: string) : string {
+        s : _int8[] = part.data!!;
+        n : _int64 = sizeof(s);
+        buf := new char_buffer(n);
+        for(i : _int64 = 0; i < n; i++) {
+            if(s[i] < 0) { buf.append_char('x'); } else { buf.append_char(s[i]); }
+        }
+        return buf.build();
+    }
+
+    /** how many characters at the start of `part` are host characters (at most 63) */
+    private static def host_part_start(part: string) : _int64 {
+        s : _int8[] = part.data!!;
+        n : _int64 = sizeof(s);
+        i : _int64 = 0;
+        while(i < n && i < 63 && is_host_part_char(s[i])) { i++; }
+        return i;
+    }
+
+    /** the URL put back together */
+    def format() : string {
+        out := new string_builder("");
+        out.append(protocol);
+        if(slashes) { out.append("//"); }
+        if(auth != "") { out.append(auth); out.append("@"); }
+        if(hostname != "" && hostname.find(":")) {
+            out.append("[" + hostname + "]");
+        } else {
+            out.append(hostname);
+        }
+        if(port != "") { out.append(":" + port); }
+        out.append(pathname);
+        out.append(search);
+        out.append(hash);
+        return out.build();
+    }
+}

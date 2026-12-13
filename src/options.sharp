@@ -1,0 +1,131 @@
+mod markdown;
+
+import ( std.io )
+
+/**
+ * What a rendering may switch on: the extensions, the HTML flavour, and the handlers for fenced code blocks.
+ * CommonMark alone is the default (raw HTML passes through, tags close XHTML-style as the specification's
+ * examples do). Every setting returns the options, so they chain:
+ *
+ *     opts := new markdown_options().tables().task_lists().strikethrough().footnotes();
+ *     html := markdown.render(text, opts);
+ *
+ * The same words work as a block on `markdown.render(text) { tables(); on_fence("mermaid") { ... } }`
+ * (words.sharp). A fence handler gets the code of a ```lang block and answers the HTML that stands for it;
+ * `on_fence(handler)` without a language sees every fence and gets the info string too. A handler that answers
+ * "" leaves the block to the normal rendering.
+ *
+ * markdown-it's options (html, xhtmlOut, breaks, langPrefix, highlight) and its enable() of plugins, in one place.
+ */
+class markdown_options {
+    /** raw HTML blocks and inline tags pass through (true, as CommonMark asks); false writes them as text */
+    allow_html : bool = true;
+    /** tags without content end with " />" (true, the specification's style); false writes "<br>" and "<img ...>" */
+    xhtml_out : bool = true;
+    /** a line end inside a paragraph is a <br> (false: it stays a line end) */
+    hard_breaks : bool = false;
+    /** the class a fence's language gets, with the language after it: "language-" gives class="language-js" */
+    class_prefix : string = "language-";
+    /** GFM tables */
+    with_tables : bool = false;
+    /** ~~strikethrough~~ */
+    with_strikethrough : bool = false;
+    /** - [ ] and - [x] list items as check boxes */
+    with_task_lists : bool = false;
+    /** footnotes: [^1] and [^1]: ..., and inline ^[notes] */
+    with_footnotes : bool = false;
+    /** how deep blocks and inlines nest before the rest is left as text */
+    max_nesting : _int64 = 20;
+    private fence_handlers : hash_map<string, (string)(string)> = new hash_map<string, (string)(string)>();
+    private any_fence_handler : (string, string)(string)? = null;
+
+    /** the options a rendering is being set up with, while a block on markdown.render runs (words.sharp) */
+    private static current_options : list<markdown_options> = new list<markdown_options>();
+
+    /** CommonMark, nothing else switched on */
+    markdown_options() {
+    }
+
+    /** raw HTML passes through (`on` true, the default) or is written as text */
+    def html(on: bool) : self { allow_html = on; return self; }
+
+    /** tags without content end with " />" (true, the default) or ">" */
+    def xhtml(on: bool) : self { xhtml_out = on; return self; }
+
+    /** a line end inside a paragraph becomes <br> */
+    def breaks(on: bool) : self { hard_breaks = on; return self; }
+
+    /** the class prefix of a fence's language ("language-" by default, "" for the bare language) */
+    def lang_prefix(prefix: string) : self { class_prefix = prefix; return self; }
+
+    /** the GFM tables extension */
+    def tables() : self { with_tables = true; return self; }
+
+    /** the strikethrough extension */
+    def strikethrough() : self { with_strikethrough = true; return self; }
+
+    /** the task lists extension */
+    def task_lists() : self { with_task_lists = true; return self; }
+
+    /** the footnotes extension */
+    def footnotes() : self { with_footnotes = true; return self; }
+
+    /** tables, strikethrough, task lists and footnotes: everything */
+    def all_extensions() : self { return tables().strikethrough().task_lists().footnotes(); }
+
+    /** the blocks and inlines nest at most `depth` deep (20 by default) */
+    def nesting(depth: _int64) : self { max_nesting = depth; return self; }
+
+    /** a ```lang fence is rendered by `handler`, which gets the code and answers HTML ("" to leave it to the normal rendering) */
+    def on_fence(lang: string, handler: (string)(string)) : self {
+        fence_handlers.put(lang, handler);
+        return self;
+    }
+
+    /** every fence goes to `handler`, which gets the code and the whole info string and answers HTML ("" to leave it) */
+    def on_fence(handler: (string, string)(string)) : self {
+        any_fence_handler = handler;
+        return self;
+    }
+
+    /** the HTML a handler gives for a fence with language `lang`, info `info` and code `code`; "" when none does */
+    def handle_fence(code: string, lang: string, info: string) : string {
+        if(lang != "") {
+            found := fence_handlers.at(lang);
+            if(found != null) {
+                handler : (string)(string) = found!!;
+                result := handler(code);
+                if(result != "") { return result; }
+            }
+        }
+        if(any_fence_handler != null) {
+            handler : (string, string)(string) = any_fence_handler!!;
+            return handler(code, info);
+        }
+        return "";
+    }
+
+    /** true when some fence handler is set */
+    def has_fence_handlers() : bool {
+        return fence_handlers.size() > 0 || any_fence_handler != null;
+    }
+
+    /** the options a block of settings is written for right now (the innermost markdown.render); throws when there is none */
+    static def current() : markdown_options {
+        if(current_options.size() == 0) {
+            throw new illegal_state_exception("markdown: tables(), on_fence() and the other words are for the block of markdown.render(text) { ... }");
+        }
+        return current_options.last();
+    }
+
+    /** runs `block` with these options as the current ones */
+    def configure(block: ()()) : self {
+        current_options.add(self);
+        try {
+            block();
+        } finally {
+            current_options.pop_last();
+        }
+        return self;
+    }
+}

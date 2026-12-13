@@ -1,0 +1,136 @@
+mod markdown;
+
+/**
+ * One item of the token stream the parsers write: the flat list markdown-it works with, where `paragraph_open`,
+ * `inline` and `paragraph_close` are three tokens in a row and an `inline` token carries its children.
+ *
+ *     tokens := markdown.tokens("# Hi");
+ *     tokens.at(0).kind;                 // "heading_open"
+ *     tokens.at(0).tag;                  // "h1"
+ *     tokens.at(1).children!!.at(0).content;   // "Hi"
+ *
+ * `nesting` is 1 for an opening tag, -1 for a closing one, 0 for a tag that is both (`hr`, `text`, `fence`).
+ * `level` is the depth, `map` the lines of the source it came from (first line, line after the last), `hidden`
+ * says the renderer prints nothing for it (the paragraphs of a tight list).
+ *
+ * The attributes are the HTML attributes in the order they are written: `attribute("href")`, `set_attribute`,
+ * `join_attribute`. The `meta_*` fields hold what markdown-it keeps in `token.meta`: the reference label, the
+ * number of a footnote.
+ *
+ * markdown-it's Token in JavaScript; this is one class for every kind, as there.
+ */
+class token {
+    /** the kind: "paragraph_open", "inline", "text", "fence", "link_open" ... */
+    kind : string;
+    /** the HTML tag: "p", "a", "code", "" for tokens without one */
+    tag : string;
+    /** 1 opening, -1 closing, 0 self-contained */
+    nesting : _int64;
+    /** the nesting depth */
+    level : _int64 = 0;
+    /** the children of an `inline` token (and of an `image`: its alt text as tokens); null for others */
+    children : list<token>? = null;
+    /** the text of a self-contained token: the code of a fence, the words of a `text` token, the HTML of `html_block` */
+    content : string = "";
+    /** "*" or "_" for emphasis, "```" for a fence, ">" for a block quote, "-" for a list ... */
+    markup : string = "";
+    /** the info string of a fence, "auto" for an autolink, the number written in front of an ordered list item */
+    info : string = "";
+    /** true for block tokens; the renderer puts line ends after those */
+    block : bool = false;
+    /** true: the renderer prints nothing for it */
+    hidden : bool = false;
+    /** the first source line (from 0) of a block token, or -1 */
+    map_start : _int64 = -1;
+    /** the source line after the last one of a block token, or -1 */
+    map_end : _int64 = -1;
+    /** the normalized reference label of a reference link or image, "" when none */
+    meta_label : string = "";
+    /** the number (from 0) of a footnote, for the footnote tokens; -1 otherwise */
+    meta_id : _int64 = -1;
+    /** the number (from 0) of a reference to the same footnote, for the footnote tokens */
+    meta_sub_id : _int64 = 0;
+    private attribute_names : list<string>? = null;
+    private attribute_values : list<string>? = null;
+
+    token(kind: string, tag: string, nesting: _int64) {
+        self->kind = kind;
+        self->tag = tag;
+        self->nesting = nesting;
+    }
+
+    /** how many attributes the token has */
+    def attribute_count() : _int64 {
+        if(attribute_names == null) { return 0; }
+        return attribute_names!!.size();
+    }
+
+    /** the name of attribute number `index` */
+    def attribute_name(index: _int64) : string {
+        return attribute_names!!.at(index);
+    }
+
+    /** the value of attribute number `index` */
+    def attribute_value(index: _int64) : string {
+        return attribute_values!!.at(index);
+    }
+
+    /** the position of the attribute called `name`, or -1 */
+    def attribute_index(name: string) : _int64 {
+        if(attribute_names == null) { return -1; }
+        names := attribute_names!!;
+        for(i : _int64 = 0; i < names.size(); i++) {
+            if(names.at(i) == name) { return i; }
+        }
+        return -1;
+    }
+
+    /** the value of the attribute called `name`, or null when there is none */
+    def attribute(name: string) : string? {
+        i := attribute_index(name);
+        if(i < 0) { return null; }
+        return attribute_values!!.at(i);
+    }
+
+    /** true when the token has an attribute called `name` */
+    def has_attribute(name: string) : bool {
+        return attribute_index(name) >= 0;
+    }
+
+    /** adds the attribute `name`=`value` at the end, even when one of that name exists */
+    def push_attribute(name: string, value: string) {
+        if(attribute_names == null) {
+            attribute_names = new list<string>();
+            attribute_values = new list<string>();
+        }
+        attribute_names!!.add(name);
+        attribute_values!!.add(value);
+    }
+
+    /** gives the attribute `name` the value `value`, adding it when it is not there */
+    def set_attribute(name: string, value: string) {
+        i := attribute_index(name);
+        if(i < 0) {
+            push_attribute(name, value);
+        } else {
+            attribute_values!!.put(i, value);
+        }
+    }
+
+    /** adds `value` to the attribute `name` after a space (for classes), or adds the attribute */
+    def join_attribute(name: string, value: string) {
+        i := attribute_index(name);
+        if(i < 0) {
+            push_attribute(name, value);
+        } else {
+            attribute_values!!.put(i, attribute_values!!.at(i) + " " + value);
+        }
+    }
+
+    /** a token with the same attributes as this one (the lists are copied), and nothing else */
+    def copy_attributes_to(other: token) {
+        for(i : _int64 = 0; i < attribute_count(); i++) {
+            other.push_attribute(attribute_name(i), attribute_value(i));
+        }
+    }
+}

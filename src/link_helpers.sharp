@@ -1,0 +1,111 @@
+mod markdown;
+
+import ( std.io )
+
+/**
+ * The two pieces of a link after its label: the destination (`<with brackets>` or bare, balanced parentheses) and
+ * the title (in "double", 'single' quotes or (parentheses)). markdown-it's helpers parse_link_destination and
+ * parse_link_title; the label is scanned by the inline parser, which has to skip the tokens inside it.
+ */
+class link_helpers {
+    /** the destination that starts at `start`: `ok` says whether there was one, `pos` where it ends, `text` what it is (escapes undone) */
+    static def parse_link_destination(s: _int8[], start: _int64, max: _int64) : link_part {
+        result := new link_part();
+        pos : _int64 = start;
+        if(pos < max && s[pos] == '<') {
+            pos++;
+            while(pos < max) {
+                code : _int64 = s[pos];
+                if(code == 0x0A) { return result; }
+                if(code == '<') { return result; }
+                if(code == '>') {
+                    result.pos = pos + 1;
+                    result.text = chars.unescape_all(chars.slice(s, start + 1, pos));
+                    result.ok = true;
+                    return result;
+                }
+                if(code == '\\' && pos + 1 < max) {
+                    pos += 2;
+                    continue;
+                }
+                pos++;
+            }
+            return result;
+        }
+        level : _int64 = 0;
+        while(pos < max) {
+            code : _int64 = s[pos] & 255;
+            if(code == 0x20) { break; }
+            if(code < 0x20 || code == 0x7F) { break; }
+            if(code == '\\' && pos + 1 < max) {
+                if(s[pos + 1] == 0x20) { pos++; continue; }
+                pos += 2;
+                continue;
+            }
+            if(code == '(') {
+                level++;
+                if(level > 32) { return result; }
+            }
+            if(code == ')') {
+                if(level == 0) { break; }
+                level--;
+            }
+            pos++;
+        }
+        if(start == pos) { return result; }
+        if(level != 0) { return result; }
+        result.text = chars.unescape_all(chars.slice(s, start, pos));
+        result.pos = pos;
+        result.ok = true;
+        return result;
+    }
+
+    /**
+     * The title that starts at `start`; `previous` continues a title that began on an earlier line of a reference
+     * definition (null otherwise). `can_continue` says the closing quote was not found on this line.
+     */
+    static def parse_link_title(s: _int8[], start_in: _int64, max: _int64, previous: link_part?) : link_part {
+        result := new link_part();
+        start : _int64 = start_in;
+        pos : _int64 = start;
+        if(previous != null) {
+            result.text = previous!!.text;
+            result.marker = previous!!.marker;
+        } else {
+            if(pos >= max) { return result; }
+            marker : _int64 = s[pos];
+            if(marker != '"' && marker != 39 && marker != '(') { return result; }
+            start++;
+            pos++;
+            if(marker == '(') { marker = ')'; }
+            result.marker = marker;
+        }
+        while(pos < max) {
+            code : _int64 = s[pos];
+            if(code == result.marker) {
+                result.pos = pos + 1;
+                result.text = result.text + chars.unescape_all(chars.slice(s, start, pos));
+                result.ok = true;
+                return result;
+            } else if(code == '(' && result.marker == ')') {
+                return result;
+            } else if(code == '\\' && pos + 1 < max) {
+                pos++;
+            }
+            pos++;
+        }
+        // no closing marker yet: a reference's title may go on on the next line
+        result.can_continue = true;
+        result.text = result.text + chars.unescape_all(chars.slice(s, start, pos));
+        return result;
+    }
+}
+
+/** what the link helpers answer: whether the part was there, where it ends, its text */
+class link_part {
+    ok : bool = false;
+    can_continue : bool = false;
+    pos : _int64 = 0;
+    text : string = "";
+    marker : _int64 = 0;
+}
