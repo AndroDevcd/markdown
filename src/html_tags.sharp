@@ -11,9 +11,9 @@ import ( std.io )
  */
 class html_tags {
     /** the position after an open or closing tag that starts at `pos` (which must be "<"), or -1 */
-    static def match_open_close(s: _int8[], pos: _int64, max: _int64) : _int64 {
+    static def match_open_close(s: char[], pos: long, max: long) : long {
         if(pos >= max || s[pos] != '<') { return -1; }
-        p : _int64 = pos + 1;
+        p : long = pos + 1;
         if(p < max && s[p] == '/') {
             // </name\s*>
             p++;
@@ -29,13 +29,13 @@ class html_tags {
         while(p < max && (chars.is_alnum(s[p]) || s[p] == '-')) { p++; }
         // attributes
         while(true) {
-            q : _int64 = skip_js_spaces(s, p, max);
+            q : long = skip_js_spaces(s, p, max);
             if(q == p) { break; }
             if(q >= max || !is_attribute_start(s[q])) { p = q; break; }
             q++;
             while(q < max && is_attribute_part(s[q])) { q++; }
             // an optional = value
-            r : _int64 = skip_js_spaces(s, q, max);
+            r : long = skip_js_spaces(s, q, max);
             if(r < max && s[r] == '=') {
                 r++;
                 r = skip_js_spaces(s, r, max);
@@ -52,17 +52,17 @@ class html_tags {
     }
 
     /** the position after an attribute value that starts at `pos`, or -1 */
-    private static def attribute_value_end(s: _int8[], pos: _int64, max: _int64) : _int64 {
+    private static def attribute_value_end(s: char[], pos: long, max: long) : long {
         if(pos >= max) { return -1; }
-        c : _int64 = s[pos];
+        c : long = s[pos];
         if(c == '"' || c == 39) {
             end := chars.index_of_char(s, pos + 1, max, c);
             if(end < 0) { return -1; }
             return end + 1;
         }
-        p : _int64 = pos;
+        p : long = pos;
         while(p < max) {
-            b : _int64 = s[p] & 255;
+            b : long = s[p] & 255;
             if(b == '"' || b == 39 || b == '=' || b == '<' || b == '>' || b == 96 || b <= 0x20) { break; }
             p++;
         }
@@ -70,17 +70,17 @@ class html_tags {
         return p;
     }
 
-    private static def is_attribute_start(c: _int64) : bool {
+    private static def is_attribute_start(c: long) : bool {
         return chars.is_letter(c) || c == '_' || c == ':';
     }
 
-    private static def is_attribute_part(c: _int64) : bool {
+    private static def is_attribute_part(c: long) : bool {
         return chars.is_alnum(c) || c == ':' || c == '.' || c == '_' || c == '-';
     }
 
     /** the first position from `pos` whose code point is not JavaScript's \s */
-    static def skip_js_spaces(s: _int8[], pos: _int64, max: _int64) : _int64 {
-        p : _int64 = pos;
+    static def skip_js_spaces(s: char[], pos: long, max: long) : long {
+        p : long = pos;
         while(p < max) {
             w := chars.width_at(s, p, max);
             if(!chars.is_js_space(chars.point_at(s, p, max))) { break; }

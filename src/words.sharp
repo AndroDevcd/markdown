@@ -43,7 +43,7 @@ def breaks(on: bool) { markdown_options.current().breaks(on); }
 def lang_prefix(prefix: string) { markdown_options.current().lang_prefix(prefix); }
 
 /** the blocks and inlines nest at most `depth` deep */
-def nesting(depth: _int64) { markdown_options.current().nesting(depth); }
+def nesting(depth: long) { markdown_options.current().nesting(depth); }
 
 /** a ```lang fence is rendered by the block, which gets the code (`it`) and answers HTML */
 def on_fence(lang: string, handler: (string)(string)) { markdown_options.current().on_fence(lang, handler); }

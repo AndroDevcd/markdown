@@ -12,30 +12,30 @@ import ( std.io )
  * it (the "terminators" of the paragraph, reference, blockquote and list chains).
  */
 class block_parser {
-    static const rule_table : _int64 = 0;
-    static const rule_code : _int64 = 1;
-    static const rule_fence : _int64 = 2;
-    static const rule_blockquote : _int64 = 3;
-    static const rule_hr : _int64 = 4;
-    static const rule_list : _int64 = 5;
-    static const rule_footnote_def : _int64 = 6;
-    static const rule_reference : _int64 = 7;
-    static const rule_html_block : _int64 = 8;
-    static const rule_heading : _int64 = 9;
-    static const rule_lheading : _int64 = 10;
-    static const rule_paragraph : _int64 = 11;
+    static const rule_table : long = 0;
+    static const rule_code : long = 1;
+    static const rule_fence : long = 2;
+    static const rule_blockquote : long = 3;
+    static const rule_hr : long = 4;
+    static const rule_list : long = 5;
+    static const rule_footnote_def : long = 6;
+    static const rule_reference : long = 7;
+    static const rule_html_block : long = 8;
+    static const rule_heading : long = 9;
+    static const rule_lheading : long = 10;
+    static const rule_paragraph : long = 11;
 
     private options : markdown_options;
     /** the rules in order */
-    private rules : _int64[];
-    private paragraph_terminators : _int64[];
-    private reference_terminators : _int64[];
-    private blockquote_terminators : _int64[];
-    private list_terminators : _int64[];
+    private rules : long[];
+    private paragraph_terminators : long[];
+    private reference_terminators : long[];
+    private blockquote_terminators : long[];
+    private list_terminators : long[];
 
     block_parser(options: markdown_options) {
         self->options = options;
-        all := new list<_int64>();
+        all := new list<long>();
         if(options.with_tables) { all.add(rule_table); }
         all.add(rule_code);
         all.add(rule_fence);
@@ -55,22 +55,22 @@ class block_parser {
         list_terminators = chain(all, "list");
     }
 
-    private static def to_array(items: list<_int64>) : _int64[] {
-        result := new _int64[items.size()];
-        for(i : _int64 = 0; i < items.size(); i++) { result[i] = items.at(i); }
+    private static def to_array(items: list<long>) : long[] {
+        result := new long[items.size()];
+        for(i : long = 0; i < items.size(); i++) { result[i] = items.at(i); }
         return result;
     }
 
     /** the rules that may end a block of kind `name` */
-    private static def chain(all: list<_int64>, name: string) : _int64[] {
-        picked := new list<_int64>();
+    private static def chain(all: list<long>, name: string) : long[] {
+        picked := new list<long>();
         foreach(rule in all) {
             if(terminates(rule, name)) { picked.add(rule); }
         }
         return to_array(picked);
     }
 
-    private static def terminates(rule: _int64, name: string) : bool {
+    private static def terminates(rule: long, name: string) : bool {
         if(rule == rule_table || rule == rule_footnote_def) { return name == "paragraph" || name == "reference"; }
         if(rule == rule_fence || rule == rule_blockquote || rule == rule_hr) { return true; }
         if(rule == rule_list || rule == rule_html_block || rule == rule_heading) { return name == "paragraph" || name == "reference" || name == "blockquote"; }
@@ -78,7 +78,7 @@ class block_parser {
     }
 
     /** the terminators of the chain `name` */
-    def terminators(name: string) : _int64[] {
+    def terminators(name: string) : long[] {
         if(name == "paragraph") { return paragraph_terminators; }
         if(name == "reference") { return reference_terminators; }
         if(name == "blockquote") { return blockquote_terminators; }
@@ -86,15 +86,15 @@ class block_parser {
     }
 
     /** true when one of `which` would take `line` */
-    def any_terminates(which: _int64[], state: block_state, line: _int64, end_line: _int64) : bool {
-        for(i : _int64 = 0; i < sizeof(which); i++) {
+    def any_terminates(which: long[], state: block_state, line: long, end_line: long) : bool {
+        for(i : long = 0; i < sizeof(which); i++) {
             if(run(which[i], state, line, end_line, true)) { return true; }
         }
         return false;
     }
 
     /** runs rule number `rule` */
-    def run(rule: _int64, state: block_state, start_line: _int64, end_line: _int64, silent: bool) : bool {
+    def run(rule: long, state: block_state, start_line: long, end_line: long, silent: bool) : bool {
         if(rule == rule_paragraph) { return paragraph(state, start_line, end_line); }
         if(rule == rule_code) { return code(state, start_line, end_line); }
         if(rule == rule_fence) { return fence(state, start_line, end_line, silent); }
@@ -111,10 +111,10 @@ class block_parser {
     }
 
     /** writes the tokens of the lines start_line .. end_line - 1 */
-    def tokenize(state: block_state, start_line: _int64, end_line: _int64) {
-        line : _int64 = start_line;
+    def tokenize(state: block_state, start_line: long, end_line: long) {
+        line : long = start_line;
         has_empty_lines : bool = false;
-        max_nesting : _int64 = options.max_nesting;
+        max_nesting : long = options.max_nesting;
         while(line < end_line) {
             line = state.skip_empty_lines(line);
             state.line = line;
@@ -125,9 +125,9 @@ class block_parser {
                 state.line = end_line;
                 break;
             }
-            prev_line : _int64 = state.line;
+            prev_line : long = state.line;
             ok : bool = false;
-            for(i : _int64 = 0; i < sizeof(rules); i++) {
+            for(i : long = 0; i < sizeof(rules); i++) {
                 ok = run(rules[i], state, line, end_line, false);
                 if(ok) {
                     if(prev_line >= state.line) {
@@ -158,23 +158,23 @@ class block_parser {
     /* block quote                                                         */
     /* ------------------------------------------------------------------ */
 
-    private def blockquote(state: block_state, start_line: _int64, end_line: _int64, silent: bool) : bool {
-        pos : _int64 = state.b_marks[start_line] + state.t_shift[start_line];
-        max : _int64 = state.e_marks[start_line];
-        old_line_max : _int64 = state.line_max;
+    private def blockquote(state: block_state, start_line: long, end_line: long, silent: bool) : bool {
+        pos : long = state.b_marks[start_line] + state.t_shift[start_line];
+        max : long = state.e_marks[start_line];
+        old_line_max : long = state.line_max;
         if(state.s_count[start_line] - state.blk_indent >= 4) { return false; }
         if(state.at(pos) != '>') { return false; }
         if(silent) { return true; }
 
-        old_b_marks := new list<_int64>();
-        old_bs_count := new list<_int64>();
-        old_s_count := new list<_int64>();
-        old_t_shift := new list<_int64>();
+        old_b_marks := new list<long>();
+        old_bs_count := new list<long>();
+        old_s_count := new list<long>();
+        old_t_shift := new list<long>();
         terminator_rules := blockquote_terminators;
         old_parent_type : string = state.parent_type;
         state.parent_type = "blockquote";
         last_line_empty : bool = false;
-        next_line : _int64 = start_line;
+        next_line : long = start_line;
 
         while(next_line < end_line) {
             is_outdented : bool = state.s_count[next_line] < state.blk_indent;
@@ -187,7 +187,7 @@ class block_parser {
             marker_here : bool = state.at(pos) == '>';
             pos++;
             if(marker_here && !is_outdented) {
-                initial : _int64 = state.s_count[next_line] + 1;
+                initial : long = state.s_count[next_line] + 1;
                 space_after_marker : bool = false;
                 adjust_tab : bool = false;
                 if(state.at(pos) == 0x20) {
@@ -207,11 +207,11 @@ class block_parser {
                 } else {
                     space_after_marker = false;
                 }
-                offset : _int64 = initial;
+                offset : long = initial;
                 old_b_marks.add(state.b_marks[next_line]);
                 state.b_marks[next_line] = pos;
                 while(pos < max) {
-                    ch : _int64 = state.s[pos];
+                    ch : long = state.s[pos];
                     if(ch == 0x20 || ch == 0x09) {
                         if(ch == 0x09) {
                             offset += 4 - (offset + state.bs_count[next_line] + (adjust_tab ? 1 : 0)) % 4;
@@ -257,7 +257,7 @@ class block_parser {
             next_line++;
         }
 
-        old_indent : _int64 = state.blk_indent;
+        old_indent : long = state.blk_indent;
         state.blk_indent = 0;
         token_o := state.push("blockquote_open", "blockquote", 1);
         token_o.markup = ">";
@@ -268,7 +268,7 @@ class block_parser {
         state.line_max = old_line_max;
         state.parent_type = old_parent_type;
         token_o.map_end = state.line;
-        for(i : _int64 = 0; i < old_t_shift.size(); i++) {
+        for(i : long = 0; i < old_t_shift.size(); i++) {
             state.b_marks[i + start_line] = old_b_marks.at(i);
             state.t_shift[i + start_line] = old_t_shift.at(i);
             state.s_count[i + start_line] = old_s_count.at(i);
@@ -282,10 +282,10 @@ class block_parser {
     /* indented code                                                       */
     /* ------------------------------------------------------------------ */
 
-    private def code(state: block_state, start_line: _int64, end_line: _int64) : bool {
+    private def code(state: block_state, start_line: long, end_line: long) : bool {
         if(state.s_count[start_line] - state.blk_indent < 4) { return false; }
-        next_line : _int64 = start_line + 1;
-        last : _int64 = next_line;
+        next_line : long = start_line + 1;
+        last : long = next_line;
         while(next_line < end_line) {
             if(state.is_empty(next_line)) {
                 next_line++;
@@ -310,16 +310,16 @@ class block_parser {
     /* fence                                                               */
     /* ------------------------------------------------------------------ */
 
-    private def fence(state: block_state, start_line: _int64, end_line: _int64, silent: bool) : bool {
-        pos : _int64 = state.b_marks[start_line] + state.t_shift[start_line];
-        max : _int64 = state.e_marks[start_line];
+    private def fence(state: block_state, start_line: long, end_line: long, silent: bool) : bool {
+        pos : long = state.b_marks[start_line] + state.t_shift[start_line];
+        max : long = state.e_marks[start_line];
         if(state.s_count[start_line] - state.blk_indent >= 4) { return false; }
         if(pos + 3 > max) { return false; }
-        marker : _int64 = state.s[pos];
+        marker : long = state.s[pos];
         if(marker != '~' && marker != 96) { return false; }
-        mem : _int64 = pos;
+        mem : long = pos;
         pos = state.skip_chars(pos, marker);
-        len : _int64 = pos - mem;
+        len : long = pos - mem;
         if(len < 3) { return false; }
         markup := chars.slice(state.s, mem, pos);
         params := chars.slice(state.s, pos, max);
@@ -328,7 +328,7 @@ class block_parser {
         }
         if(silent) { return true; }
 
-        next_line : _int64 = start_line;
+        next_line : long = start_line;
         have_end_marker : bool = false;
         while(true) {
             next_line++;
@@ -372,13 +372,13 @@ class block_parser {
     /* ATX heading                                                         */
     /* ------------------------------------------------------------------ */
 
-    private def heading(state: block_state, start_line: _int64, end_line: _int64, silent: bool) : bool {
-        pos : _int64 = state.b_marks[start_line] + state.t_shift[start_line];
-        max : _int64 = state.e_marks[start_line];
+    private def heading(state: block_state, start_line: long, end_line: long, silent: bool) : bool {
+        pos : long = state.b_marks[start_line] + state.t_shift[start_line];
+        max : long = state.e_marks[start_line];
         if(state.s_count[start_line] - state.blk_indent >= 4) { return false; }
-        ch : _int64 = state.at(pos);
+        ch : long = state.at(pos);
         if(ch != '#' || pos >= max) { return false; }
-        level : _int64 = 1;
+        level : long = 1;
         pos++;
         ch = state.at(pos);
         while(ch == '#' && pos < max && level <= 6) {
@@ -390,7 +390,7 @@ class block_parser {
         if(silent) { return true; }
         // the closing '###' and the spaces around it
         max = state.skip_spaces_back(max, pos);
-        tmp : _int64 = state.skip_chars_back(max, '#', pos);
+        tmp : long = state.skip_chars_back(max, '#', pos);
         if(tmp > pos && chars.is_space(state.s[tmp - 1])) {
             max = tmp;
         }
@@ -414,16 +414,16 @@ class block_parser {
     /* thematic break                                                      */
     /* ------------------------------------------------------------------ */
 
-    private def hr(state: block_state, start_line: _int64, end_line: _int64, silent: bool) : bool {
-        max : _int64 = state.e_marks[start_line];
+    private def hr(state: block_state, start_line: long, end_line: long, silent: bool) : bool {
+        max : long = state.e_marks[start_line];
         if(state.s_count[start_line] - state.blk_indent >= 4) { return false; }
-        pos : _int64 = state.b_marks[start_line] + state.t_shift[start_line];
-        marker : _int64 = state.at(pos);
+        pos : long = state.b_marks[start_line] + state.t_shift[start_line];
+        marker : long = state.at(pos);
         pos++;
         if(marker != '*' && marker != '-' && marker != '_') { return false; }
-        cnt : _int64 = 1;
+        cnt : long = 1;
         while(pos < max) {
-            ch : _int64 = state.s[pos];
+            ch : long = state.s[pos];
             pos++;
             if(ch != marker && !chars.is_space(ch)) { return false; }
             if(ch == marker) { cnt++; }
@@ -442,19 +442,19 @@ class block_parser {
     /* setext heading                                                      */
     /* ------------------------------------------------------------------ */
 
-    private def lheading(state: block_state, start_line: _int64, end_line: _int64) : bool {
+    private def lheading(state: block_state, start_line: long, end_line: long) : bool {
         if(state.s_count[start_line] - state.blk_indent >= 4) { return false; }
         old_parent_type : string = state.parent_type;
         state.parent_type = "paragraph";
-        level : _int64 = 0;
-        marker : _int64 = 0;
-        next_line : _int64 = start_line + 1;
+        level : long = 0;
+        marker : long = 0;
+        next_line : long = start_line + 1;
         while(next_line < end_line && !state.is_empty(next_line)) {
             // after a paragraph this is a lazy continuation, whatever it looks like
             if(state.s_count[next_line] - state.blk_indent > 3) { next_line++; continue; }
             if(state.s_count[next_line] >= state.blk_indent) {
-                pos : _int64 = state.b_marks[next_line] + state.t_shift[next_line];
-                max : _int64 = state.e_marks[next_line];
+                pos : long = state.b_marks[next_line] + state.t_shift[next_line];
+                max : long = state.e_marks[next_line];
                 if(pos < max) {
                     marker = state.s[pos];
                     if(marker == '-' || marker == '=') {
@@ -498,9 +498,9 @@ class block_parser {
     /* paragraph                                                           */
     /* ------------------------------------------------------------------ */
 
-    private def paragraph(state: block_state, start_line: _int64, end_line: _int64) : bool {
+    private def paragraph(state: block_state, start_line: long, end_line: long) : bool {
         old_parent_type : string = state.parent_type;
-        next_line : _int64 = start_line + 1;
+        next_line : long = start_line + 1;
         state.parent_type = "paragraph";
         while(next_line < end_line && !state.is_empty(next_line)) {
             if(state.s_count[next_line] - state.blk_indent > 3) { next_line++; continue; }
@@ -528,9 +528,9 @@ class block_parser {
     /* ------------------------------------------------------------------ */
 
     /** which of the seven kinds of HTML block starts in the line s[pos .. max - 1], or -1 */
-    private def html_block_kind(s: _int8[], pos: _int64, max: _int64) : _int64 {
+    private def html_block_kind(s: char[], pos: long, max: long) : long {
         if(pos + 1 >= max) { return -1; }
-        c1 : _int64 = s[pos + 1];
+        c1 : long = s[pos + 1];
         if(chars.is_letter(c1)) {
             // 1: <script <pre <style <textarea followed by a space, > or the end
             if(starts_tag_name(s, pos + 1, max, "script") || starts_tag_name(s, pos + 1, max, "pre")
@@ -546,16 +546,16 @@ class block_parser {
         }
         if(c1 == '!' && chars.starts_with(s, pos, max, "<![CDATA[", false)) { return 5; }
         // 6: a block-level tag name
-        name_start : _int64 = pos + 1;
+        name_start : long = pos + 1;
         if(c1 == '/') { name_start++; }
         if(name_start < max && chars.is_letter(s[name_start])) {
-            name_end : _int64 = name_start;
+            name_end : long = name_start;
             while(name_end < max && (chars.is_alnum(s[name_end]) || s[name_end] == '-')) { name_end++; }
             name := chars.ascii_lower(chars.slice(s, name_start, name_end));
             if(html_names.is_block(name)) {
                 // followed by white space, /?>, or the end
                 if(name_end >= max) { return 6; }
-                after : _int64 = s[name_end];
+                after : long = s[name_end];
                 if(chars.is_js_space(chars.point_at(s, name_end, max)) || after == '>') { return 6; }
                 if(after == '/' && name_end + 1 < max && s[name_end + 1] == '>') { return 6; }
             }
@@ -564,7 +564,7 @@ class block_parser {
         if(c1 == '/' || chars.is_letter(c1)) {
             end := html_tags.match_open_close(s, pos, max);
             if(end >= 0) {
-                p : _int64 = end;
+                p : long = end;
                 while(p < max) {
                     w := chars.width_at(s, p, max);
                     if(!chars.is_js_space(chars.point_at(s, p, max))) { break; }
@@ -577,17 +577,17 @@ class block_parser {
     }
 
     /** true when the tag name `name` stands at `pos`, case-insensitive, followed by white space, > or the end */
-    private def starts_tag_name(s: _int8[], pos: _int64, max: _int64, name: string) : bool {
+    private def starts_tag_name(s: char[], pos: long, max: long, name: string) : bool {
         if(!chars.starts_with(s, pos, max, name, true)) { return false; }
-        after : _int64 = pos + name.size();
+        after : long = pos + name.size();
         if(after >= max) { return true; }
         return s[after] == '>' || chars.is_js_space(chars.point_at(s, after, max));
     }
 
     /** true when the line s[pos .. max - 1] ends an HTML block of `kind` */
-    private def html_block_ends(kind: _int64, s: _int8[], pos: _int64, max: _int64) : bool {
+    private def html_block_ends(kind: long, s: char[], pos: long, max: long) : bool {
         if(kind == 1) {
-            for(i : _int64 = pos; i < max; i++) {
+            for(i : long = pos; i < max; i++) {
                 if(s[i] == '<' && i + 1 < max && s[i + 1] == '/') {
                     if(closes_tag(s, i + 2, max, "script") || closes_tag(s, i + 2, max, "pre") || closes_tag(s, i + 2, max, "style") || closes_tag(s, i + 2, max, "textarea")) {
                         return true;
@@ -603,13 +603,13 @@ class block_parser {
         return pos >= max;
     }
 
-    private def closes_tag(s: _int8[], pos: _int64, max: _int64, name: string) : bool {
+    private def closes_tag(s: char[], pos: long, max: long, name: string) : bool {
         return chars.starts_with(s, pos, max, name, true) && pos + name.size() < max && s[pos + name.size()] == '>';
     }
 
-    private def html_block(state: block_state, start_line: _int64, end_line: _int64, silent: bool) : bool {
-        pos : _int64 = state.b_marks[start_line] + state.t_shift[start_line];
-        max : _int64 = state.e_marks[start_line];
+    private def html_block(state: block_state, start_line: long, end_line: long, silent: bool) : bool {
+        pos : long = state.b_marks[start_line] + state.t_shift[start_line];
+        max : long = state.e_marks[start_line];
         if(state.s_count[start_line] - state.blk_indent >= 4) { return false; }
         if(!options.allow_html) { return false; }
         if(state.at(pos) != '<') { return false; }
@@ -619,7 +619,7 @@ class block_parser {
             // kind 7 cannot interrupt a paragraph
             return kind != 7;
         }
-        next_line : _int64 = start_line + 1;
+        next_line : long = start_line + 1;
         ends_on_blank_line : bool = kind >= 6;
         if(!html_block_ends(kind, state.s, pos, max)) {
             while(next_line < end_line) {
@@ -649,10 +649,10 @@ class block_parser {
     /* ------------------------------------------------------------------ */
 
     /** the position after a bullet marker ("-", "+", "*" and a space or the end), or -1 */
-    private def skip_bullet_list_marker(state: block_state, start_line: _int64) : _int64 {
-        max : _int64 = state.e_marks[start_line];
-        pos : _int64 = state.b_marks[start_line] + state.t_shift[start_line];
-        marker : _int64 = state.at(pos);
+    private def skip_bullet_list_marker(state: block_state, start_line: long) : long {
+        max : long = state.e_marks[start_line];
+        pos : long = state.b_marks[start_line] + state.t_shift[start_line];
+        marker : long = state.at(pos);
         pos++;
         if(marker != '*' && marker != '-' && marker != '+') { return -1; }
         if(pos < max) {
@@ -662,12 +662,12 @@ class block_parser {
     }
 
     /** the position after an ordered marker (up to nine digits, "." or ")", a space or the end), or -1 */
-    private def skip_ordered_list_marker(state: block_state, start_line: _int64) : _int64 {
-        start : _int64 = state.b_marks[start_line] + state.t_shift[start_line];
-        max : _int64 = state.e_marks[start_line];
-        pos : _int64 = start;
+    private def skip_ordered_list_marker(state: block_state, start_line: long) : long {
+        start : long = state.b_marks[start_line] + state.t_shift[start_line];
+        max : long = state.e_marks[start_line];
+        pos : long = start;
         if(pos + 1 >= max) { return -1; }
-        ch : _int64 = state.s[pos];
+        ch : long = state.s[pos];
         pos++;
         if(ch < 0x30 || ch > 0x39) { return -1; }
         while(true) {
@@ -687,10 +687,10 @@ class block_parser {
         return pos;
     }
 
-    private def mark_tight_paragraphs(state: block_state, idx: _int64) {
-        level : _int64 = state.level + 2;
-        i : _int64 = idx + 2;
-        l : _int64 = state.tokens.size() - 2;
+    private def mark_tight_paragraphs(state: block_state, idx: long) {
+        level : long = state.level + 2;
+        i : long = idx + 2;
+        l : long = state.tokens.size() - 2;
         while(i < l) {
             if(state.tokens.at(i).level == level && state.tokens.at(i).kind == "paragraph_open") {
                 state.tokens.at(i + 2).hidden = true;
@@ -701,8 +701,8 @@ class block_parser {
         }
     }
 
-    private def list_rule(state: block_state, start_line: _int64, end_line: _int64, silent: bool) : bool {
-        next_line : _int64 = start_line;
+    private def list_rule(state: block_state, start_line: long, end_line: long, silent: bool) : bool {
+        next_line : long = start_line;
         tight : bool = true;
         if(state.s_count[next_line] - state.blk_indent >= 4) { return false; }
         // a deeper item of an outer list is a paragraph continuation
@@ -716,9 +716,9 @@ class block_parser {
             }
         }
         is_ordered : bool = false;
-        marker_value : _int64 = 0;
-        start : _int64 = 0;
-        pos_after_marker : _int64 = skip_ordered_list_marker(state, next_line);
+        marker_value : long = 0;
+        start : long = 0;
+        pos_after_marker : long = skip_ordered_list_marker(state, next_line);
         if(pos_after_marker >= 0) {
             is_ordered = true;
             start = state.b_marks[next_line] + state.t_shift[next_line];
@@ -735,8 +735,8 @@ class block_parser {
         }
         if(silent) { return true; }
 
-        marker_char : _int64 = state.s[pos_after_marker - 1];
-        list_tok_idx : _int64 = state.tokens.size();
+        marker_char : long = state.s[pos_after_marker - 1];
+        list_tok_idx : long = state.tokens.size();
         list_token : token;
         if(is_ordered) {
             list_token = state.push("ordered_list_open", "ol", 1);
@@ -755,12 +755,12 @@ class block_parser {
         state.parent_type = "list";
 
         while(next_line < end_line) {
-            pos : _int64 = pos_after_marker;
-            max : _int64 = state.e_marks[next_line];
-            initial : _int64 = state.s_count[next_line] + pos_after_marker - (state.b_marks[next_line] + state.t_shift[next_line]);
-            offset : _int64 = initial;
+            pos : long = pos_after_marker;
+            max : long = state.e_marks[next_line];
+            initial : long = state.s_count[next_line] + pos_after_marker - (state.b_marks[next_line] + state.t_shift[next_line]);
+            offset : long = initial;
             while(pos < max) {
-                ch : _int64 = state.s[pos];
+                ch : long = state.s[pos];
                 if(ch == 0x09) {
                     offset += 4 - (offset + state.bs_count[next_line]) % 4;
                 } else if(ch == 0x20) {
@@ -770,8 +770,8 @@ class block_parser {
                 }
                 pos++;
             }
-            content_start : _int64 = pos;
-            indent_after_marker : _int64 = 0;
+            content_start : long = pos;
+            indent_after_marker : long = 0;
             if(content_start >= max) {
                 // "-    \n  3": the indent is 1
                 indent_after_marker = 1;
@@ -780,7 +780,7 @@ class block_parser {
             }
             // more than four spaces: the indent is 1 and the rest is code
             if(indent_after_marker > 4) { indent_after_marker = 1; }
-            indent : _int64 = initial + indent_after_marker;
+            indent : long = initial + indent_after_marker;
 
             item := state.push("list_item_open", "li", 1);
             item.markup = chars.repeat(marker_char, 1);
@@ -789,9 +789,9 @@ class block_parser {
                 item.info = chars.slice(state.s, start, pos_after_marker - 1);
             }
             old_tight : bool = state.tight;
-            old_t_shift : _int64 = state.t_shift[next_line];
-            old_s_count : _int64 = state.s_count[next_line];
-            old_list_indent : _int64 = state.list_indent;
+            old_t_shift : long = state.t_shift[next_line];
+            old_s_count : long = state.s_count[next_line];
+            old_list_indent : long = state.list_indent;
             state.list_indent = state.blk_indent;
             state.blk_indent = indent;
             state.tight = true;
@@ -856,15 +856,15 @@ class block_parser {
     /* ------------------------------------------------------------------ */
 
     /** the position after the line end of `line` (not past the text) */
-    private def line_end(state: block_state, line: _int64) : _int64 {
-        e : _int64 = state.e_marks[line] + 1;
+    private def line_end(state: block_state, line: long) : long {
+        e : long = state.e_marks[line] + 1;
         if(e > state.n) { return state.n; }
         return e;
     }
 
     /** the start of the content of `next_line` when a reference may go on there, or -1 */
-    private def next_line_pos(state: block_state, next_line: _int64) : _int64 {
-        end_line : _int64 = state.line_max;
+    private def next_line_pos(state: block_state, next_line: long) : long {
+        end_line : long = state.line_max;
         if(next_line >= end_line || state.is_empty(next_line)) { return -1; }
         is_continuation : bool = false;
         if(state.s_count[next_line] - state.blk_indent > 3) { is_continuation = true; }
@@ -879,20 +879,20 @@ class block_parser {
         return state.b_marks[next_line] + state.t_shift[next_line];
     }
 
-    private def reference(state: block_state, start_line: _int64, end_line_unused: _int64, silent: bool) : bool {
-        src : _int8[] = state.s;
-        pos : _int64 = state.b_marks[start_line] + state.t_shift[start_line];
-        next_line : _int64 = start_line + 1;
+    private def reference(state: block_state, start_line: long, end_line_unused: long, silent: bool) : bool {
+        src : char[] = state.s;
+        pos : long = state.b_marks[start_line] + state.t_shift[start_line];
+        next_line : long = start_line + 1;
         if(state.s_count[start_line] - state.blk_indent >= 4) { return false; }
         if(state.at(pos) != '[') { return false; }
-        max : _int64 = line_end(state, start_line);
+        max : long = line_end(state, start_line);
         raw_label := new char_buffer(32);
-        label_end : _int64 = -1;
+        label_end : long = -1;
         pos++;
-        segment_start : _int64 = pos;
+        segment_start : long = pos;
         while(pos < max) {
             if(raw_label.length() + pos - segment_start > 999 * 2) { return false; }
-            ch : _int64 = src[pos];
+            ch : long = src[pos];
             if(ch == '[') { return false; }
             if(ch == ']') {
                 label_end = pos;
@@ -922,7 +922,7 @@ class block_parser {
         // [label]:   destination   'title'
         pos = label_end + 2;
         while(pos < max) {
-            ch : _int64 = src[pos];
+            ch : long = src[pos];
             if(ch == 0x0A) {
                 next_pos := next_line_pos(state, next_line);
                 if(next_pos < 0) { break; }
@@ -940,11 +940,11 @@ class block_parser {
         href := link_url.normalize(dest.text);
         if(!link_url.is_allowed(href)) { return false; }
         pos = dest.pos;
-        dest_end_pos : _int64 = pos;
-        dest_end_max : _int64 = max;
-        dest_end_line : _int64 = next_line;
+        dest_end_pos : long = pos;
+        dest_end_max : long = max;
+        dest_end_line : long = next_line;
         while(pos < max) {
-            ch : _int64 = src[pos];
+            ch : long = src[pos];
             if(ch == 0x0A) {
                 next_pos := next_line_pos(state, next_line);
                 if(next_pos < 0) { break; }
@@ -957,7 +957,7 @@ class block_parser {
                 break;
             }
         }
-        title_start : _int64 = pos;
+        title_start : long = pos;
         title_res := link_helpers.parse_link_title(src, pos, max, null);
         while(title_res.can_continue) {
             next_pos := next_line_pos(state, next_line);
@@ -1016,21 +1016,21 @@ class block_parser {
     /* GFM table                                                           */
     /* ------------------------------------------------------------------ */
 
-    private def get_line(state: block_state, line: _int64) : string {
+    private def get_line(state: block_state, line: long) : string {
         return chars.slice(state.s, state.b_marks[line] + state.t_shift[line], state.e_marks[line]);
     }
 
     /** the cells of a table row: split at "|" unless it is escaped */
     private static def escaped_split(text: string) : list<string> {
         result := new list<string>();
-        s : _int8[] = text.data!!;
-        max : _int64 = sizeof(s);
-        pos : _int64 = 0;
+        s : char[] = text.data!!;
+        max : long = sizeof(s);
+        pos : long = 0;
         is_escaped : bool = false;
-        last_pos : _int64 = 0;
+        last_pos : long = 0;
         current := new char_buffer(16);
         while(pos < max) {
-            ch : _int64 = s[pos];
+            ch : long = s[pos];
             if(ch == '|') {
                 if(!is_escaped) {
                     current.append_range(s, last_pos, pos);
@@ -1050,37 +1050,37 @@ class block_parser {
         return result;
     }
 
-    private def table(state: block_state, start_line: _int64, end_line: _int64, silent: bool) : bool {
+    private def table(state: block_state, start_line: long, end_line: long, silent: bool) : bool {
         if(start_line + 2 > end_line) { return false; }
-        next_line : _int64 = start_line + 1;
+        next_line : long = start_line + 1;
         if(state.s_count[next_line] < state.blk_indent) { return false; }
         if(state.s_count[next_line] - state.blk_indent >= 4) { return false; }
-        pos : _int64 = state.b_marks[next_line] + state.t_shift[next_line];
+        pos : long = state.b_marks[next_line] + state.t_shift[next_line];
         if(pos >= state.e_marks[next_line]) { return false; }
-        first_ch : _int64 = state.s[pos];
+        first_ch : long = state.s[pos];
         pos++;
         if(first_ch != '|' && first_ch != '-' && first_ch != ':') { return false; }
         if(pos >= state.e_marks[next_line]) { return false; }
-        second_ch : _int64 = state.s[pos];
+        second_ch : long = state.s[pos];
         pos++;
         if(second_ch != '|' && second_ch != '-' && second_ch != ':' && !chars.is_space(second_ch)) { return false; }
         if(first_ch == '-' && chars.is_space(second_ch)) { return false; }
         while(pos < state.e_marks[next_line]) {
-            ch : _int64 = state.s[pos];
+            ch : long = state.s[pos];
             if(ch != '|' && ch != '-' && ch != ':' && !chars.is_space(ch)) { return false; }
             pos++;
         }
         line_text := get_line(state, start_line + 1);
         columns := io_strings.split(line_text, '|');
         aligns := new list<string>();
-        for(i : _int64 = 0; i < columns.size(); i++) {
+        for(i : long = 0; i < columns.size(); i++) {
             t := chars.js_trim(columns.at(i));
             if(t == "") {
                 if(i == 0 || i == columns.size() - 1) { continue; }
                 return false;
             }
             if(!is_align_cell(t)) { return false; }
-            tb : _int8[] = t.data!!;
+            tb : char[] = t.data!!;
             if(tb[sizeof(tb) - 1] == ':') {
                 aligns.add(tb[0] == ':' ? "center" : "right");
             } else if(tb[0] == ':') {
@@ -1095,7 +1095,7 @@ class block_parser {
         columns = escaped_split(line_text);
         if(columns.size() > 0 && columns.at(0) == "") { columns.remove_at(0); }
         if(columns.size() > 0 && columns.last() == "") { columns.pop_last(); }
-        column_count : _int64 = columns.size();
+        column_count : long = columns.size();
         if(column_count == 0 || column_count != aligns.size()) { return false; }
         if(silent) { return true; }
 
@@ -1110,7 +1110,7 @@ class block_parser {
         token_htro := state.push("tr_open", "tr", 1);
         token_htro.map_start = start_line;
         token_htro.map_end = start_line + 1;
-        for(i : _int64 = 0; i < columns.size(); i++) {
+        for(i : long = 0; i < columns.size(); i++) {
             token_ho := state.push("th_open", "th", 1);
             if(aligns.at(i) != "") {
                 token_ho.push_attribute("style", "text-align:" + aligns.at(i));
@@ -1124,7 +1124,7 @@ class block_parser {
         state.push("thead_close", "thead", -1);
 
         tbody : token? = null;
-        autocompleted_cells : _int64 = 0;
+        autocompleted_cells : long = 0;
         next_line = start_line + 2;
         while(next_line < end_line) {
             if(state.s_count[next_line] < state.blk_indent) { break; }
@@ -1145,7 +1145,7 @@ class block_parser {
             token_tro := state.push("tr_open", "tr", 1);
             token_tro.map_start = next_line;
             token_tro.map_end = next_line + 1;
-            for(i : _int64 = 0; i < column_count; i++) {
+            for(i : long = 0; i < column_count; i++) {
                 token_tdo := state.push("td_open", "td", 1);
                 if(aligns.at(i) != "") {
                     token_tdo.push_attribute("style", "text-align:" + aligns.at(i));
@@ -1171,11 +1171,11 @@ class block_parser {
 
     /** true for :?-+:? */
     private static def is_align_cell(t: string) : bool {
-        s : _int8[] = t.data!!;
-        n : _int64 = sizeof(s);
-        i : _int64 = 0;
+        s : char[] = t.data!!;
+        n : long = sizeof(s);
+        i : long = 0;
         if(i < n && s[i] == ':') { i++; }
-        dashes : _int64 = 0;
+        dashes : long = 0;
         while(i < n && s[i] == '-') { i++; dashes++; }
         if(dashes == 0) { return false; }
         if(i < n && s[i] == ':') { i++; }
@@ -1186,14 +1186,14 @@ class block_parser {
     /* footnote definition                                                 */
     /* ------------------------------------------------------------------ */
 
-    private def footnote_def(state: block_state, start_line: _int64, end_line: _int64, silent: bool) : bool {
-        start : _int64 = state.b_marks[start_line] + state.t_shift[start_line];
-        max : _int64 = state.e_marks[start_line];
+    private def footnote_def(state: block_state, start_line: long, end_line: long, silent: bool) : bool {
+        start : long = state.b_marks[start_line] + state.t_shift[start_line];
+        max : long = state.e_marks[start_line];
         // at least "[^x]:"
         if(start + 4 > max) { return false; }
         if(state.s[start] != '[') { return false; }
         if(state.s[start + 1] != '^') { return false; }
-        pos : _int64 = start + 2;
+        pos : long = start + 2;
         while(pos < max) {
             if(state.s[pos] == 0x20) { return false; }
             if(state.s[pos] == ']') { break; }
@@ -1205,7 +1205,7 @@ class block_parser {
         if(state.s[pos] != ':') { return false; }
         if(silent) { return true; }
         pos++;
-        if(state.env.footnote_refs == null) { state.env.footnote_refs = new hash_map<string, _int64>(); }
+        if(state.env.footnote_refs == null) { state.env.footnote_refs = new hash_map<string, long>(); }
         label := chars.slice(state.s, start + 2, pos - 2);
         state.env.footnote_refs!!.put(":" + label, -1);
 
@@ -1215,15 +1215,15 @@ class block_parser {
         state.level++;
         state.tokens.add(token_o);
 
-        old_b_mark : _int64 = state.b_marks[start_line];
-        old_t_shift : _int64 = state.t_shift[start_line];
-        old_s_count : _int64 = state.s_count[start_line];
+        old_b_mark : long = state.b_marks[start_line];
+        old_t_shift : long = state.t_shift[start_line];
+        old_s_count : long = state.s_count[start_line];
         old_parent_type : string = state.parent_type;
-        pos_after_colon : _int64 = pos;
-        initial : _int64 = state.s_count[start_line] + pos - (state.b_marks[start_line] + state.t_shift[start_line]);
-        offset : _int64 = initial;
+        pos_after_colon : long = pos;
+        initial : long = state.s_count[start_line] + pos - (state.b_marks[start_line] + state.t_shift[start_line]);
+        offset : long = initial;
         while(pos < max) {
-            ch : _int64 = state.s[pos];
+            ch : long = state.s[pos];
             if(chars.is_space(ch)) {
                 if(ch == 0x09) {
                     offset += 4 - offset % 4;

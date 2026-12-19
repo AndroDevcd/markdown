@@ -57,12 +57,12 @@ class link_url {
     /** percent-encodes everything but letters, digits and `encode_keep`; a correct %XX stays */
     static def encode(text: string) : string {
         if(text == "") { return text; }
-        s : _int8[] = text.data!!;
-        n : _int64 = sizeof(s);
-        keep : _int8[] = encode_keep.data!!;
+        s : char[] = text.data!!;
+        n : long = sizeof(s);
+        keep : char[] = encode_keep.data!!;
         buf := new char_buffer(n + 8);
-        for(i : _int64 = 0; i < n; i++) {
-            c : _int64 = s[i] & 255;
+        for(i : long = 0; i < n; i++) {
+            c : long = s[i] & 255;
             if(c == '%' && i + 2 < n && chars.is_hex(s[i + 1]) && chars.is_hex(s[i + 2])) {
                 buf.append_range(s, i, i + 3);
                 i += 2;
@@ -79,9 +79,9 @@ class link_url {
         return buf.build();
     }
 
-    private static def append_hex(buf: char_buffer, c: _int64) {
+    private static def append_hex(buf: char_buffer, c: long) {
         digits : string = "0123456789ABCDEF";
-        d : _int8[] = digits.data!!;
+        d : char[] = digits.data!!;
         buf.append_char('%');
         buf.append_char(d[c >> 4]);
         buf.append_char(d[c & 15]);
@@ -89,11 +89,11 @@ class link_url {
 
     /** decodes %XX sequences to text (UTF-8 checked as mdurl does it), leaving the characters in `keep` encoded */
     static def decode(text: string, keep: string) : string {
-        s : _int8[] = text.data!!;
-        n : _int64 = sizeof(s);
-        k : _int8[] = keep.data!!;
+        s : char[] = text.data!!;
+        n : long = sizeof(s);
+        k : char[] = keep.data!!;
         buf := new char_buffer(n);
-        i : _int64 = 0;
+        i : long = 0;
         while(i < n) {
             if(s[i] != '%' || i + 2 >= n || !chars.is_hex(s[i + 1]) || !chars.is_hex(s[i + 2])) {
                 buf.append_char(s[i]);
@@ -101,7 +101,7 @@ class link_url {
                 continue;
             }
             // a run of %XX sequences
-            end : _int64 = i;
+            end : long = i;
             while(end + 2 < n && s[end] == '%' && chars.is_hex(s[end + 1]) && chars.is_hex(s[end + 2])) { end += 3; }
             decode_run(buf, s, i, end, k);
             i = end;
@@ -109,15 +109,15 @@ class link_url {
         return buf.build();
     }
 
-    private static def byte_at(s: _int8[], p: _int64) : _int64 {
+    private static def byte_at(s: char[], p: long) : long {
         return chars.hex_value(s[p + 1]) * 16 + chars.hex_value(s[p + 2]);
     }
 
-    private static def decode_run(buf: char_buffer, s: _int8[], from: _int64, to: _int64, keep: _int8[]) {
-        i : _int64 = from;
-        l : _int64 = to - from;
+    private static def decode_run(buf: char_buffer, s: char[], from: long, to: long, keep: char[]) {
+        i : long = from;
+        l : long = to - from;
         while(i < to) {
-            b1 : _int64 = byte_at(s, i);
+            b1 : long = byte_at(s, i);
             if(b1 < 0x80) {
                 if(chars.index_of_char(keep, 0, sizeof(keep), b1) >= 0) {
                     append_hex(buf, b1);
@@ -127,11 +127,11 @@ class link_url {
                 i += 3;
                 continue;
             }
-            rel : _int64 = i - from;
+            rel : long = i - from;
             if((b1 & 0xE0) == 0xC0 && rel + 3 < l) {
-                b2 : _int64 = byte_at(s, i + 3);
+                b2 : long = byte_at(s, i + 3);
                 if((b2 & 0xC0) == 0x80) {
-                    chr : _int64 = ((b1 << 6) & 0x7C0) | (b2 & 0x3F);
+                    chr : long = ((b1 << 6) & 0x7C0) | (b2 & 0x3F);
                     if(chr < 0x80) {
                         buf.append(chars.replacement); buf.append(chars.replacement);
                     } else {
@@ -142,10 +142,10 @@ class link_url {
                 }
             }
             if((b1 & 0xF0) == 0xE0 && rel + 6 < l) {
-                b2 : _int64 = byte_at(s, i + 3);
-                b3 : _int64 = byte_at(s, i + 6);
+                b2 : long = byte_at(s, i + 3);
+                b3 : long = byte_at(s, i + 6);
                 if((b2 & 0xC0) == 0x80 && (b3 & 0xC0) == 0x80) {
-                    chr : _int64 = ((b1 << 12) & 0xF000) | ((b2 << 6) & 0xFC0) | (b3 & 0x3F);
+                    chr : long = ((b1 << 12) & 0xF000) | ((b2 << 6) & 0xFC0) | (b3 & 0x3F);
                     if(chr < 0x800 || (chr >= 0xD800 && chr <= 0xDFFF)) {
                         buf.append(chars.replacement); buf.append(chars.replacement); buf.append(chars.replacement);
                     } else {
@@ -156,11 +156,11 @@ class link_url {
                 }
             }
             if((b1 & 0xF8) == 0xF0 && rel + 9 < l) {
-                b2 : _int64 = byte_at(s, i + 3);
-                b3 : _int64 = byte_at(s, i + 6);
-                b4 : _int64 = byte_at(s, i + 9);
+                b2 : long = byte_at(s, i + 3);
+                b3 : long = byte_at(s, i + 6);
+                b4 : long = byte_at(s, i + 9);
                 if((b2 & 0xC0) == 0x80 && (b3 & 0xC0) == 0x80 && (b4 & 0xC0) == 0x80) {
-                    chr : _int64 = ((b1 << 18) & 0x1C0000) | ((b2 << 12) & 0x3F000) | ((b3 << 6) & 0xFC0) | (b4 & 0x3F);
+                    chr : long = ((b1 << 18) & 0x1C0000) | ((b2 << 12) & 0x3F000) | ((b3 << 6) & 0xFC0) | (b4 & 0x3F);
                     if(chr < 0x10000 || chr > 0x10FFFF) {
                         buf.append(chars.replacement); buf.append(chars.replacement); buf.append(chars.replacement); buf.append(chars.replacement);
                     } else {
@@ -186,7 +186,7 @@ class link_url {
         }
         labels := split_labels(domain);
         out := new string_builder("");
-        for(i : _int64 = 0; i < labels.size(); i++) {
+        for(i : long = 0; i < labels.size(); i++) {
             if(i > 0) { out.append("."); }
             label := labels.at(i);
             if(is_ascii(label)) {
@@ -213,7 +213,7 @@ class link_url {
         }
         labels := split_labels(domain);
         out := new string_builder("");
-        for(i : _int64 = 0; i < labels.size(); i++) {
+        for(i : long = 0; i < labels.size(); i++) {
             if(i > 0) { out.append("."); }
             label := labels.at(i);
             if(chars.ascii_lower(label).starts_with("xn--")) {
@@ -231,11 +231,11 @@ class link_url {
 
     /** the labels of a domain: split at "." and at the ideographic and full width stops */
     private static def split_labels(domain: string) : list<string> {
-        s : _int8[] = domain.data!!;
-        n : _int64 = sizeof(s);
+        s : char[] = domain.data!!;
+        n : long = sizeof(s);
         result := new list<string>();
-        start : _int64 = 0;
-        i : _int64 = 0;
+        start : long = 0;
+        i : long = 0;
         while(i < n) {
             w := chars.width_at(s, i, n);
             p := chars.point_at(s, i, n);
@@ -250,8 +250,8 @@ class link_url {
     }
 
     private static def is_ascii(text: string) : bool {
-        s : _int8[] = text.data!!;
-        for(i : _int64 = 0; i < sizeof(s); i++) {
+        s : char[] = text.data!!;
+        for(i : long = 0; i < sizeof(s); i++) {
             if(s[i] < 0) { return false; }
         }
         return true;
@@ -290,10 +290,10 @@ class url_parts {
         rest : string = url;
         proto : string = "";
         lower_proto : string = "";
-        s : _int8[] = rest.data!!;
-        n : _int64 = sizeof(s);
+        s : char[] = rest.data!!;
+        n : long = sizeof(s);
         // the protocol: letters, digits, . + - then a colon
-        p : _int64 = 0;
+        p : long = 0;
         while(p < n && (chars.is_alnum(s[p]) || s[p] == '.' || s[p] == '+' || s[p] == '-')) { p++; }
         if(p > 0 && p < n && s[p] == ':') {
             proto = chars.slice(s, 0, p + 1);
@@ -309,16 +309,16 @@ class url_parts {
             has_slashes = false;
         }
         if(!is_hostless(proto) && (has_slashes || (proto != "" && !is_slashed(proto)))) {
-            r : _int8[] = rest.data!!;
-            rn : _int64 = sizeof(r);
-            host_end : _int64 = -1;
-            for(i : _int64 = 0; i < rn; i++) {
-                c : _int64 = r[i];
+            r : char[] = rest.data!!;
+            rn : long = sizeof(r);
+            host_end : long = -1;
+            for(i : long = 0; i < rn; i++) {
+                c : long = r[i];
                 if(c == '/' || c == '?' || c == '#') { host_end = i; break; }
             }
-            at_sign : _int64 = -1;
-            limit : _int64 = host_end == -1 ? rn - 1 : host_end;
-            for(i : _int64 = limit; i >= 0; i--) {
+            at_sign : long = -1;
+            limit : long = host_end == -1 ? rn - 1 : host_end;
+            for(i : long = limit; i >= 0; i--) {
                 if(r[i] == '@') { at_sign = i; break; }
             }
             if(at_sign != -1) {
@@ -328,7 +328,7 @@ class url_parts {
                 rn = sizeof(r);
             }
             host_end = -1;
-            for(i : _int64 = 0; i < rn; i++) {
+            for(i : long = 0; i < rn; i++) {
                 if(is_non_host_char(r[i])) { host_end = i; break; }
             }
             if(host_end == -1) { host_end = rn; }
@@ -339,17 +339,17 @@ class url_parts {
             ipv6 : bool = hostname.starts_with("[") && hostname.ends_with("]");
             if(!ipv6) {
                 parts := io_strings.split(hostname, '.');
-                for(i : _int64 = 0; i < parts.size(); i++) {
+                for(i : long = 0; i < parts.size(); i++) {
                     part := parts.at(i);
                     if(part == "") { continue; }
                     if(!is_host_part(part)) {
                         folded := fold_part(part);
                         if(!is_host_part(folded)) {
                             valid := new list<string>();
-                            for(k : _int64 = 0; k < i; k++) { valid.add(parts.at(k)); }
+                            for(k : long = 0; k < i; k++) { valid.add(parts.at(k)); }
                             not_host := new list<string>();
-                            for(k : _int64 = i + 1; k < parts.size(); k++) { not_host.add(parts.at(k)); }
-                            good : _int64 = host_part_start(part);
+                            for(k : long = i + 1; k < parts.size(); k++) { not_host.add(parts.at(k)); }
+                            good : long = host_part_start(part);
                             valid.add(io_strings.slice(part, 0, good));
                             not_host.insert(0, io_strings.slice_from(part, good));
                             if(not_host.size() > 0) {
@@ -382,10 +382,10 @@ class url_parts {
     }
 
     private def parse_host(host: string) {
-        h : _int8[] = host.data!!;
-        n : _int64 = sizeof(h);
+        h : char[] = host.data!!;
+        n : long = sizeof(h);
         // a port: a colon and digits at the end
-        p : _int64 = n;
+        p : long = n;
         while(p > 0 && chars.is_digit(h[p - 1])) { p--; }
         if(p > 0 && h[p - 1] == ':') {
             if(p < n) { port = chars.slice(h, p, n); }
@@ -394,42 +394,42 @@ class url_parts {
         if(n > 0) { hostname = chars.slice(h, 0, n); }
     }
 
-    private static def is_non_host_char(c: _int64) : bool {
+    private static def is_non_host_char(c: long) : bool {
         return c == '%' || c == '/' || c == '?' || c == ';' || c == '#' || c == 39 || c == '{' || c == '}' || c == '|'
             || c == '\\' || c == '^' || c == 96 || c == '<' || c == '>' || c == '"' || c == ' ' || c == '\r' || c == '\n' || c == '\t';
     }
 
     /** true when `part` is [+a-z0-9A-Z_-]{0,63} */
     private static def is_host_part(part: string) : bool {
-        s : _int8[] = part.data!!;
-        n : _int64 = sizeof(s);
+        s : char[] = part.data!!;
+        n : long = sizeof(s);
         if(n > 63) { return false; }
-        for(i : _int64 = 0; i < n; i++) {
+        for(i : long = 0; i < n; i++) {
             if(!is_host_part_char(s[i])) { return false; }
         }
         return true;
     }
 
-    private static def is_host_part_char(c: _int64) : bool {
+    private static def is_host_part_char(c: long) : bool {
         return chars.is_alnum(c) || c == '+' || c == '_' || c == '-';
     }
 
     /** `part` with every byte above 127 written as "x" */
     private static def fold_part(part: string) : string {
-        s : _int8[] = part.data!!;
-        n : _int64 = sizeof(s);
+        s : char[] = part.data!!;
+        n : long = sizeof(s);
         buf := new char_buffer(n);
-        for(i : _int64 = 0; i < n; i++) {
+        for(i : long = 0; i < n; i++) {
             if(s[i] < 0) { buf.append_char('x'); } else { buf.append_char(s[i]); }
         }
         return buf.build();
     }
 
     /** how many characters at the start of `part` are host characters (at most 63) */
-    private static def host_part_start(part: string) : _int64 {
-        s : _int8[] = part.data!!;
-        n : _int64 = sizeof(s);
-        i : _int64 = 0;
+    private static def host_part_start(part: string) : long {
+        s : char[] = part.data!!;
+        n : long = sizeof(s);
+        i : long = 0;
         while(i < n && i < 63 && is_host_part_char(s[i])) { i++; }
         return i;
     }

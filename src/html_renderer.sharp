@@ -38,7 +38,7 @@ class html_renderer {
     /** the HTML of a token stream */
     def render(tokens: list<token>) : string {
         out := new string_builder("");
-        for(i : _int64 = 0; i < tokens.size(); i++) {
+        for(i : long = 0; i < tokens.size(); i++) {
             t := tokens.at(i);
             if(t.kind == "inline") {
                 out.append(render_inline(t.children!!));
@@ -52,14 +52,14 @@ class html_renderer {
     /** the HTML of the children of an inline token */
     def render_inline(tokens: list<token>) : string {
         out := new string_builder("");
-        for(i : _int64 = 0; i < tokens.size(); i++) {
+        for(i : long = 0; i < tokens.size(); i++) {
             out.append(render_one(tokens, i));
         }
         return out.build();
     }
 
     /** one token: its own rule when there is one, else the built-in one */
-    def render_one(tokens: list<token>, index: _int64) : string {
+    def render_one(tokens: list<token>, index: long) : string {
         kind := tokens.at(index).kind;
         custom := rules.at(kind);
         if(custom != null) {
@@ -70,7 +70,7 @@ class html_renderer {
     }
 
     /** what the built-in rule writes for token `index` */
-    def default_html(tokens: list<token>, index: _int64) : string {
+    def default_html(tokens: list<token>, index: long) : string {
         t := tokens.at(index);
         kind := t.kind;
         if(kind == "text") { return chars.escape_html(t.content); }
@@ -97,19 +97,19 @@ class html_renderer {
     def render_attributes(t: token) : string {
         if(t.attribute_count() == 0) { return ""; }
         out := new string_builder("");
-        for(i : _int64 = 0; i < t.attribute_count(); i++) {
+        for(i : long = 0; i < t.attribute_count(); i++) {
             out.append(" " + chars.escape_html(t.attribute_name(i)) + "=\"" + chars.escape_html(t.attribute_value(i)) + "\"");
         }
         return out.build();
     }
 
     /** the tag of token `index` with its attributes, and the line ends between blocks */
-    def render_token(tokens: list<token>, index: _int64) : string {
+    def render_token(tokens: list<token>, index: long) : string {
         t := tokens.at(index);
         if(t.hidden) { return ""; }
         out := new string_builder("");
         // a line end between a hidden paragraph's end and the block that follows it
-        prev : _int64 = index - 1;
+        prev : long = index - 1;
         while(prev >= 0 && tokens.at(prev).hidden && tokens.at(prev).nesting == 0) { prev--; }
         if(t.block && t.nesting != -1 && prev >= 0 && tokens.at(prev).hidden && tokens.at(prev).nesting == -1) {
             out.append("\n");
@@ -122,7 +122,7 @@ class html_renderer {
         if(t.block) {
             need_lf = true;
             if(t.nesting == 1) {
-                next : _int64 = index + 1;
+                next : long = index + 1;
                 while(next < tokens.size() && tokens.at(next).hidden && tokens.at(next).nesting == 0) { next++; }
                 if(next < tokens.size()) {
                     next_token := tokens.at(next);
@@ -168,12 +168,12 @@ class html_renderer {
 
     /** the first word of an info string and the rest after the white space */
     private static def split_info(info: string) : list<string> {
-        s : _int8[] = info.data!!;
-        n : _int64 = sizeof(s);
-        p : _int64 = 0;
+        s : char[] = info.data!!;
+        n : long = sizeof(s);
+        p : long = 0;
         while(p < n && !chars.is_js_space(chars.point_at(s, p, n))) { p += chars.width_at(s, p, n); }
         first := chars.slice(s, 0, p);
-        q : _int64 = p;
+        q : long = p;
         while(q < n && chars.is_js_space(chars.point_at(s, q, n))) { q += chars.width_at(s, q, n); }
         result := new list<string>();
         result.add(first);
@@ -181,7 +181,7 @@ class html_renderer {
         return result;
     }
 
-    private def render_image(tokens: list<token>, index: _int64) : string {
+    private def render_image(tokens: list<token>, index: long) : string {
         t := tokens.at(index);
         // alt is always written, in its place: it is the alt text as plain words
         t.set_attribute("alt", inline_as_text(t.children!!));
@@ -235,11 +235,11 @@ class rendering {
     /** the stream the token is in */
     tokens : list<token>;
     /** the place of the token in it */
-    index : _int64;
+    index : long;
     /** the token being written */
     token : token;
 
-    rendering(renderer: html_renderer, tokens: list<token>, index: _int64) {
+    rendering(renderer: html_renderer, tokens: list<token>, index: long) {
         self->renderer = renderer;
         self->tokens = tokens;
         self->index = index;

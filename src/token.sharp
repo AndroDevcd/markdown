@@ -25,9 +25,9 @@ class token {
     /** the HTML tag: "p", "a", "code", "" for tokens without one */
     tag : string;
     /** 1 opening, -1 closing, 0 self-contained */
-    nesting : _int64;
+    nesting : long;
     /** the nesting depth */
-    level : _int64 = 0;
+    level : long = 0;
     /** the children of an `inline` token (and of an `image`: its alt text as tokens); null for others */
     children : list<token>? = null;
     /** the text of a self-contained token: the code of a fence, the words of a `text` token, the HTML of `html_block` */
@@ -41,45 +41,45 @@ class token {
     /** true: the renderer prints nothing for it */
     hidden : bool = false;
     /** the first source line (from 0) of a block token, or -1 */
-    map_start : _int64 = -1;
+    map_start : long = -1;
     /** the source line after the last one of a block token, or -1 */
-    map_end : _int64 = -1;
+    map_end : long = -1;
     /** the normalized reference label of a reference link or image, "" when none */
     meta_label : string = "";
     /** the number (from 0) of a footnote, for the footnote tokens; -1 otherwise */
-    meta_id : _int64 = -1;
+    meta_id : long = -1;
     /** the number (from 0) of a reference to the same footnote, for the footnote tokens */
-    meta_sub_id : _int64 = 0;
+    meta_sub_id : long = 0;
     private attribute_names : list<string>? = null;
     private attribute_values : list<string>? = null;
 
-    token(kind: string, tag: string, nesting: _int64) {
+    token(kind: string, tag: string, nesting: long) {
         self->kind = kind;
         self->tag = tag;
         self->nesting = nesting;
     }
 
     /** how many attributes the token has */
-    def attribute_count() : _int64 {
+    def attribute_count() : long {
         if(attribute_names == null) { return 0; }
         return attribute_names!!.size();
     }
 
     /** the name of attribute number `index` */
-    def attribute_name(index: _int64) : string {
+    def attribute_name(index: long) : string {
         return attribute_names!!.at(index);
     }
 
     /** the value of attribute number `index` */
-    def attribute_value(index: _int64) : string {
+    def attribute_value(index: long) : string {
         return attribute_values!!.at(index);
     }
 
     /** the position of the attribute called `name`, or -1 */
-    def attribute_index(name: string) : _int64 {
+    def attribute_index(name: string) : long {
         if(attribute_names == null) { return -1; }
         names := attribute_names!!;
-        for(i : _int64 = 0; i < names.size(); i++) {
+        for(i : long = 0; i < names.size(); i++) {
             if(names.at(i) == name) { return i; }
         }
         return -1;
@@ -129,7 +129,7 @@ class token {
 
     /** a token with the same attributes as this one (the lists are copied), and nothing else */
     def copy_attributes_to(other: token) {
-        for(i : _int64 = 0; i < attribute_count(); i++) {
+        for(i : long = 0; i < attribute_count(); i++) {
             other.push_attribute(attribute_name(i), attribute_value(i));
         }
     }

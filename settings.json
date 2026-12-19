@@ -1,8 +1,8 @@
 {
   "kind": "package",
   "package": "github.com/androdevcd/markdown",
-  "version": "0.1.0",
-  "sharp": "0.7.6",
+  "version": "0.2.0",
+  "sharp": "0.8.0",
   "name": "markdown",
   "description": "CommonMark Markdown parsed to a tree and rendered to HTML, with tables, task lists, strikethrough and footnotes",
   "tags": ["markdown", "commonmark", "html", "text", "gfm"],

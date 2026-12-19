@@ -9,13 +9,13 @@ import ( std.io )
  */
 class link_helpers {
     /** the destination that starts at `start`: `ok` says whether there was one, `pos` where it ends, `text` what it is (escapes undone) */
-    static def parse_link_destination(s: _int8[], start: _int64, max: _int64) : link_part {
+    static def parse_link_destination(s: char[], start: long, max: long) : link_part {
         result := new link_part();
-        pos : _int64 = start;
+        pos : long = start;
         if(pos < max && s[pos] == '<') {
             pos++;
             while(pos < max) {
-                code : _int64 = s[pos];
+                code : long = s[pos];
                 if(code == 0x0A) { return result; }
                 if(code == '<') { return result; }
                 if(code == '>') {
@@ -32,9 +32,9 @@ class link_helpers {
             }
             return result;
         }
-        level : _int64 = 0;
+        level : long = 0;
         while(pos < max) {
-            code : _int64 = s[pos] & 255;
+            code : long = s[pos] & 255;
             if(code == 0x20) { break; }
             if(code < 0x20 || code == 0x7F) { break; }
             if(code == '\\' && pos + 1 < max) {
@@ -64,16 +64,16 @@ class link_helpers {
      * The title that starts at `start`; `previous` continues a title that began on an earlier line of a reference
      * definition (null otherwise). `can_continue` says the closing quote was not found on this line.
      */
-    static def parse_link_title(s: _int8[], start_in: _int64, max: _int64, previous: link_part?) : link_part {
+    static def parse_link_title(s: char[], start_in: long, max: long, previous: link_part?) : link_part {
         result := new link_part();
-        start : _int64 = start_in;
-        pos : _int64 = start;
+        start : long = start_in;
+        pos : long = start;
         if(previous != null) {
             result.text = previous!!.text;
             result.marker = previous!!.marker;
         } else {
             if(pos >= max) { return result; }
-            marker : _int64 = s[pos];
+            marker : long = s[pos];
             if(marker != '"' && marker != 39 && marker != '(') { return result; }
             start++;
             pos++;
@@ -81,7 +81,7 @@ class link_helpers {
             result.marker = marker;
         }
         while(pos < max) {
-            code : _int64 = s[pos];
+            code : long = s[pos];
             if(code == result.marker) {
                 result.pos = pos + 1;
                 result.text = result.text + chars.unescape_all(chars.slice(s, start, pos));
@@ -105,7 +105,7 @@ class link_helpers {
 class link_part {
     ok : bool = false;
     can_continue : bool = false;
-    pos : _int64 = 0;
+    pos : long = 0;
     text : string = "";
-    marker : _int64 = 0;
+    marker : long = 0;
 }

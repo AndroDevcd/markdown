@@ -28,14 +28,14 @@ class spec_examples {
 def check_section(section: string) : string {
     all := spec_examples.all();
     failures := new string_builder("");
-    count : _int64 = 0;
-    for(i : _int64 = 0; i < all.size(); i++) {
+    count : long = 0;
+    for(i : long = 0; i < all.size(); i++) {
         example := all.at(i);
         if(example.member("section").as_string() != section) { continue; }
         count++;
         source := example.member("markdown").as_string();
         wanted := example.member("html").as_string();
-        number : _int64 = example.member("example").as_int();
+        number : long = example.member("example").as_int();
         got : string = "";
         try {
             got = markdown.to_html(source);
@@ -90,7 +90,7 @@ tests "markdown.spec" {
             "Paragraphs", "Blank lines", "Block quotes", "List items", "Lists", "Inlines", "Code spans", "Emphasis and strong emphasis",
             "Links", "Images", "Autolinks", "Raw HTML", "Hard line breaks", "Soft line breaks", "Textual content" };
         unknown := "";
-        for(i : _int64 = 0; i < all.size(); i++) {
+        for(i : long = 0; i < all.size(); i++) {
             section := all.at(i).member("section").as_string();
             found : bool = false;
             foreach(k in known) { if(k == section) { found = true; } }

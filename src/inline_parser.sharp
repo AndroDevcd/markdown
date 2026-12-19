@@ -9,26 +9,26 @@ import ( std.io )
  * text fragments. markdown-it's ParserInline with its rules_inline.
  */
 class inline_parser {
-    static const rule_text : _int64 = 0;
-    static const rule_newline : _int64 = 1;
-    static const rule_escape : _int64 = 2;
-    static const rule_backticks : _int64 = 3;
-    static const rule_strikethrough : _int64 = 4;
-    static const rule_emphasis : _int64 = 5;
-    static const rule_link : _int64 = 6;
-    static const rule_image : _int64 = 7;
-    static const rule_footnote_inline : _int64 = 8;
-    static const rule_footnote_ref : _int64 = 9;
-    static const rule_autolink : _int64 = 10;
-    static const rule_html_inline : _int64 = 11;
-    static const rule_entity : _int64 = 12;
+    static const rule_text : long = 0;
+    static const rule_newline : long = 1;
+    static const rule_escape : long = 2;
+    static const rule_backticks : long = 3;
+    static const rule_strikethrough : long = 4;
+    static const rule_emphasis : long = 5;
+    static const rule_link : long = 6;
+    static const rule_image : long = 7;
+    static const rule_footnote_inline : long = 8;
+    static const rule_footnote_ref : long = 9;
+    static const rule_autolink : long = 10;
+    static const rule_html_inline : long = 11;
+    static const rule_entity : long = 12;
 
     private options : markdown_options;
-    private rules : _int64[];
+    private rules : long[];
 
     inline_parser(options: markdown_options) {
         self->options = options;
-        all := new list<_int64>();
+        all := new list<long>();
         all.add(rule_text);
         all.add(rule_newline);
         all.add(rule_escape);
@@ -41,11 +41,11 @@ class inline_parser {
         all.add(rule_autolink);
         if(options.allow_html) { all.add(rule_html_inline); }
         all.add(rule_entity);
-        rules = new _int64[all.size()];
-        for(i : _int64 = 0; i < all.size(); i++) { rules[i] = all.at(i); }
+        rules = new long[all.size()];
+        for(i : long = 0; i < all.size(); i++) { rules[i] = all.at(i); }
     }
 
-    private def run(rule: _int64, state: inline_state, silent: bool) : bool {
+    private def run(rule: long, state: inline_state, silent: bool) : bool {
         if(rule == rule_text) { return text(state, silent); }
         if(rule == rule_newline) { return newline(state, silent); }
         if(rule == rule_escape) { return escape(state, silent); }
@@ -64,15 +64,15 @@ class inline_parser {
 
     /** moves past one token without writing it (every rule in silent mode); what it finds is cached */
     def skip_token(state: inline_state) {
-        pos : _int64 = state.pos;
-        max_nesting : _int64 = options.max_nesting;
+        pos : long = state.pos;
+        max_nesting : long = options.max_nesting;
         if(state.cache[pos] >= 0) {
             state.pos = state.cache[pos];
             return;
         }
         ok : bool = false;
         if(state.level < max_nesting) {
-            for(i : _int64 = 0; i < sizeof(rules); i++) {
+            for(i : long = 0; i < sizeof(rules); i++) {
                 state.level++;
                 ok = run(rules[i], state, true);
                 state.level--;
@@ -91,13 +91,13 @@ class inline_parser {
 
     /** writes the tokens of state.s[state.pos .. state.pos_max - 1] */
     def tokenize(state: inline_state) {
-        end : _int64 = state.pos_max;
-        max_nesting : _int64 = options.max_nesting;
+        end : long = state.pos_max;
+        max_nesting : long = options.max_nesting;
         while(state.pos < end) {
-            prev_pos : _int64 = state.pos;
+            prev_pos : long = state.pos;
             ok : bool = false;
             if(state.level < max_nesting) {
-                for(i : _int64 = 0; i < sizeof(rules); i++) {
+                for(i : long = 0; i < sizeof(rules); i++) {
                     ok = run(rules[i], state, false);
                     if(ok) {
                         if(prev_pos >= state.pos) { throw new illegal_state_exception("markdown: an inline rule did not move on"); }
@@ -137,14 +137,14 @@ class inline_parser {
     /* ------------------------------------------------------------------ */
 
     /** the characters another rule may start at */
-    private static def is_terminator_char(ch: _int64) : bool {
+    private static def is_terminator_char(ch: long) : bool {
         return ch == 0x0A || ch == '!' || ch == '#' || ch == '$' || ch == '%' || ch == '&' || ch == '*' || ch == '+'
             || ch == '-' || ch == ':' || ch == '<' || ch == '=' || ch == '>' || ch == '@' || ch == '[' || ch == '\\'
             || ch == ']' || ch == '^' || ch == '_' || ch == 96 || ch == '{' || ch == '}' || ch == '~';
     }
 
     private def text(state: inline_state, silent: bool) : bool {
-        pos : _int64 = state.pos;
+        pos : long = state.pos;
         while(pos < state.pos_max && !is_terminator_char(state.s[pos])) { pos++; }
         if(pos == state.pos) { return false; }
         if(!silent) { state.pending.append_range(state.s, state.pos, pos); }
@@ -153,15 +153,15 @@ class inline_parser {
     }
 
     private def newline(state: inline_state, silent: bool) : bool {
-        pos : _int64 = state.pos;
+        pos : long = state.pos;
         if(state.s[pos] != 0x0A) { return false; }
-        pmax : _int64 = state.pending.length() - 1;
-        max : _int64 = state.pos_max;
+        pmax : long = state.pending.length() - 1;
+        max : long = state.pos_max;
         if(!silent) {
             if(pmax >= 0 && state.pending.char_at(pmax) == 0x20) {
                 if(pmax >= 1 && state.pending.char_at(pmax - 1) == 0x20) {
                     // two or more spaces before the line end: a hard break
-                    ws : _int64 = pmax - 1;
+                    ws : long = pmax - 1;
                     while(ws >= 1 && state.pending.char_at(ws - 1) == 0x20) { ws--; }
                     state.pending.truncate(ws);
                     state.push("hardbreak", "br", 0);
@@ -181,12 +181,12 @@ class inline_parser {
     }
 
     private def escape(state: inline_state, silent: bool) : bool {
-        pos : _int64 = state.pos;
-        max : _int64 = state.pos_max;
+        pos : long = state.pos;
+        max : long = state.pos_max;
         if(state.s[pos] != '\\') { return false; }
         pos++;
         if(pos >= max) { return false; }
-        ch1 : _int64 = state.s[pos];
+        ch1 : long = state.s[pos];
         if(ch1 == 0x0A) {
             if(!silent) { state.push("hardbreak", "br", 0); }
             pos++;
@@ -208,7 +208,7 @@ class inline_parser {
             state.pos = pos;
             return true;
         }
-        width : _int64 = chars.width_at(state.s, pos, max);
+        width : long = chars.width_at(state.s, pos, max);
         escaped := chars.slice(state.s, pos, pos + width);
         if(!silent) {
             made := state.push("text_special", "", 0);
@@ -229,14 +229,14 @@ class inline_parser {
     /* ------------------------------------------------------------------ */
 
     /** for each run length: where the last backtick run of that length starts */
-    private static def build_last_runs(s: _int8[]) : _int64[] {
-        n : _int64 = sizeof(s);
-        last := new _int64[n + 2];
-        for(i : _int64 = 0; i < n + 2; i++) { last[i] = -1; }
-        pos : _int64 = 0;
+    private static def build_last_runs(s: char[]) : long[] {
+        n : long = sizeof(s);
+        last := new long[n + 2];
+        for(i : long = 0; i < n + 2; i++) { last[i] = -1; }
+        pos : long = 0;
         while(pos < n) {
             if(s[pos] != 96) { pos++; continue; }
-            start : _int64 = pos;
+            start : long = pos;
             while(pos < n && s[pos] == 96) { pos++; }
             last[pos - start] = start;
         }
@@ -244,23 +244,23 @@ class inline_parser {
     }
 
     private def backticks(state: inline_state, silent: bool) : bool {
-        start : _int64 = state.pos;
+        start : long = state.pos;
         if(state.s[start] != 96) { return false; }
-        max : _int64 = state.pos_max;
-        pos : _int64 = start + 1;
+        max : long = state.pos_max;
+        pos : long = start + 1;
         while(pos < max && state.s[pos] == 96) { pos++; }
         marker := chars.slice(state.s, start, pos);
-        opener_length : _int64 = pos - start;
+        opener_length : long = pos - start;
         if(state.backticks == null) {
             state.backticks = build_last_runs(state.s);
         }
-        last_runs : _int64[] = state.backticks!!;
-        last_of_length : _int64 = opener_length < sizeof(last_runs) ? last_runs[opener_length] : -1;
+        last_runs : long[] = state.backticks!!;
+        last_of_length : long = opener_length < sizeof(last_runs) ? last_runs[opener_length] : -1;
         // a closer can only exist when a run of the same length comes later
         if(last_of_length >= pos) {
-            match_end : _int64 = pos;
+            match_end : long = pos;
             while(true) {
-                match_start : _int64 = chars.index_of_char(state.s, match_end, sizeof(state.s), 96);
+                match_start : long = chars.index_of_char(state.s, match_end, sizeof(state.s), 96);
                 if(match_start < 0 || match_start >= max) { break; }
                 // the whole run, even past max, so a run that straddles max is not taken for a shorter one
                 match_end = match_start + 1;
@@ -283,15 +283,15 @@ class inline_parser {
     }
 
     /** the text of a code span: line ends are spaces, one space is taken off each end unless it is all spaces */
-    private static def code_span_content(s: _int8[], from: _int64, to: _int64) : string {
+    private static def code_span_content(s: char[], from: long, to: long) : string {
         buf := new char_buffer(to - from + 1);
-        for(i : _int64 = from; i < to; i++) {
+        for(i : long = from; i < to; i++) {
             if(s[i] == 0x0A) { buf.append_char(0x20); } else { buf.append_char(s[i]); }
         }
-        n : _int64 = buf.length();
+        n : long = buf.length();
         if(n >= 2 && buf.char_at(0) == 0x20 && buf.char_at(n - 1) == 0x20) {
             all_spaces : bool = true;
-            for(i : _int64 = 0; i < n; i++) {
+            for(i : long = 0; i < n; i++) {
                 if(buf.char_at(i) != 0x20) { all_spaces = false; break; }
             }
             if(!all_spaces) {
@@ -306,12 +306,12 @@ class inline_parser {
     /* ------------------------------------------------------------------ */
 
     private def emphasis(state: inline_state, silent: bool) : bool {
-        start : _int64 = state.pos;
-        marker : _int64 = state.s[start];
+        start : long = state.pos;
+        marker : long = state.s[start];
         if(silent) { return false; }
         if(marker != '_' && marker != '*') { return false; }
         scanned := state.scan_delims(state.pos, marker == '*');
-        for(i : _int64 = 0; i < scanned.length; i++) {
+        for(i : long = 0; i < scanned.length; i++) {
             made := state.push("text", "", 0);
             made.content = chars.repeat(marker, 1);
             state.delimiters.add(new delimiter(marker, scanned.length, state.tokens.size() - 1, scanned.can_open, scanned.can_close));
@@ -321,19 +321,19 @@ class inline_parser {
     }
 
     private def strikethrough(state: inline_state, silent: bool) : bool {
-        start : _int64 = state.pos;
-        marker : _int64 = state.s[start];
+        start : long = state.pos;
+        marker : long = state.s[start];
         if(silent) { return false; }
         if(marker != '~') { return false; }
         scanned := state.scan_delims(state.pos, true);
-        len : _int64 = scanned.length;
+        len : long = scanned.length;
         if(len < 2) { return false; }
         if(len % 2 == 1) {
             made := state.push("text", "", 0);
             made.content = "~";
             len--;
         }
-        for(i : _int64 = 0; i < len; i += 2) {
+        for(i : long = 0; i < len; i += 2) {
             made := state.push("text", "", 0);
             made.content = "~~";
             state.delimiters.add(new delimiter(marker, 0, state.tokens.size() - 1, scanned.can_open, scanned.can_close));
@@ -347,14 +347,14 @@ class inline_parser {
     /* ------------------------------------------------------------------ */
 
     /** the position of the "]" that closes the label opening at `start` (a "["), or -1; `disable_nested` refuses a link inside */
-    def parse_link_label(state: inline_state, start: _int64, disable_nested: bool) : _int64 {
-        max : _int64 = state.pos_max;
-        old_pos : _int64 = state.pos;
+    def parse_link_label(state: inline_state, start: long, disable_nested: bool) : long {
+        max : long = state.pos_max;
+        old_pos : long = state.pos;
         state.pos = start + 1;
-        level : _int64 = 1;
+        level : long = 1;
         found : bool = false;
         while(state.pos < max) {
-            marker : _int64 = state.s[state.pos];
+            marker : long = state.s[state.pos];
             if(marker == ']') {
                 level--;
                 if(level == 0) {
@@ -362,7 +362,7 @@ class inline_parser {
                     break;
                 }
             }
-            prev_pos : _int64 = state.pos;
+            prev_pos : long = state.pos;
             skip_token(state);
             if(marker == '[') {
                 if(prev_pos == state.pos - 1) {
@@ -374,16 +374,16 @@ class inline_parser {
                 }
             }
         }
-        label_end : _int64 = -1;
+        label_end : long = -1;
         if(found) { label_end = state.pos; }
         state.pos = old_pos;
         return label_end;
     }
 
-    private def skip_link_spaces(state: inline_state, from: _int64, max: _int64) : _int64 {
-        pos : _int64 = from;
+    private def skip_link_spaces(state: inline_state, from: long, max: long) : long {
+        pos : long = from;
         while(pos < max) {
-            code : _int64 = state.s[pos];
+            code : long = state.s[pos];
             if(!chars.is_space(code) && code != 0x0A) { break; }
             pos++;
         }
@@ -394,15 +394,15 @@ class inline_parser {
         href : string = "";
         title : string = "";
         label : string = "";
-        start : _int64 = state.pos;
+        start : long = state.pos;
         parse_reference : bool = true;
         if(state.s[state.pos] != '[') { return false; }
-        old_pos : _int64 = state.pos;
-        max : _int64 = state.pos_max;
-        label_start : _int64 = state.pos + 1;
-        label_end : _int64 = parse_link_label(state, state.pos, true);
+        old_pos : long = state.pos;
+        max : long = state.pos_max;
+        label_start : long = state.pos + 1;
+        label_end : long = parse_link_label(state, state.pos, true);
         if(label_end < 0) { return false; }
-        pos : _int64 = label_end + 1;
+        pos : long = label_end + 1;
         if(pos < max && state.s[pos] == '(') {
             // an inline link
             parse_reference = false;
@@ -479,19 +479,19 @@ class inline_parser {
         href : string = "";
         title : string = "";
         label : string = "";
-        old_pos : _int64 = state.pos;
-        max : _int64 = state.pos_max;
+        old_pos : long = state.pos;
+        max : long = state.pos_max;
         if(state.s[state.pos] != '!') { return false; }
         if(state.at(state.pos + 1) != '[') { return false; }
-        label_start : _int64 = state.pos + 2;
-        label_end : _int64 = parse_link_label(state, state.pos + 1, false);
+        label_start : long = state.pos + 2;
+        label_end : long = parse_link_label(state, state.pos + 1, false);
         if(label_end < 0) { return false; }
-        pos : _int64 = label_end + 1;
+        pos : long = label_end + 1;
         if(pos < max && state.s[pos] == '(') {
             pos++;
             pos = skip_link_spaces(state, pos, max);
             if(pos >= max) { return false; }
-            start : _int64 = pos;
+            start : long = pos;
             res := link_helpers.parse_link_destination(state.s, pos, state.pos_max);
             if(res.ok) {
                 href = link_url.normalize(res.text);
@@ -519,7 +519,7 @@ class inline_parser {
         } else {
             if(state.env.references.size() == 0) { return false; }
             if(pos < max && state.s[pos] == '[') {
-                start : _int64 = pos + 1;
+                start : long = pos + 1;
                 pos = parse_link_label(state, pos, false);
                 if(pos >= 0) {
                     label = chars.slice(state.s, start, pos);
@@ -562,37 +562,37 @@ class inline_parser {
     /* ------------------------------------------------------------------ */
 
     /** true for `scheme:rest` with a scheme of 2 to 32 letters, digits, + . - and nothing < > or control in the rest */
-    private static def is_autolink(s: _int8[], start: _int64, end: _int64) : bool {
-        p : _int64 = start;
+    private static def is_autolink(s: char[], start: long, end: long) : bool {
+        p : long = start;
         if(p >= end || !chars.is_letter(s[p])) { return false; }
         p++;
         while(p < end && (chars.is_alnum(s[p]) || s[p] == '+' || s[p] == '.' || s[p] == '-')) { p++; }
-        scheme_len : _int64 = p - start;
+        scheme_len : long = p - start;
         if(scheme_len < 2 || scheme_len > 32) { return false; }
         if(p >= end || s[p] != ':') { return false; }
         p++;
         while(p < end) {
-            c : _int64 = s[p] & 255;
+            c : long = s[p] & 255;
             if(c == '<' || c == '>' || c <= 0x20) { return false; }
             p++;
         }
         return true;
     }
 
-    private static def is_email_atom(c: _int64) : bool {
+    private static def is_email_atom(c: long) : bool {
         return chars.is_alnum(c) || c == '.' || c == '!' || c == '#' || c == '$' || c == '%' || c == '&' || c == 39 || c == '*'
             || c == '+' || c == '/' || c == '=' || c == '?' || c == '^' || c == '_' || c == 96 || c == '{' || c == '|' || c == '}' || c == '~' || c == '-';
     }
 
     /** true for an e-mail address as the specification describes it */
-    private static def is_email(s: _int8[], start: _int64, end: _int64) : bool {
-        p : _int64 = start;
+    private static def is_email(s: char[], start: long, end: long) : bool {
+        p : long = start;
         while(p < end && is_email_atom(s[p])) { p++; }
         if(p == start || p >= end || s[p] != '@') { return false; }
         p++;
         // labels: [a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])? separated by dots
         while(true) {
-            label_start : _int64 = p;
+            label_start : long = p;
             if(p >= end || !chars.is_alnum(s[p])) { return false; }
             p++;
             while(p < end && (chars.is_alnum(s[p]) || s[p] == '-')) { p++; }
@@ -606,19 +606,19 @@ class inline_parser {
     }
 
     private def autolink(state: inline_state, silent: bool) : bool {
-        pos : _int64 = state.pos;
+        pos : long = state.pos;
         if(state.s[pos] != '<') { return false; }
-        start : _int64 = state.pos;
-        max : _int64 = state.pos_max;
+        start : long = state.pos;
+        max : long = state.pos_max;
         while(true) {
             pos++;
             if(pos >= max) { return false; }
-            ch : _int64 = state.s[pos];
+            ch : long = state.s[pos];
             if(ch == '<') { return false; }
             if(ch == '>') { break; }
         }
-        url_start : _int64 = start + 1;
-        url_end : _int64 = pos;
+        url_start : long = start + 1;
+        url_end : long = pos;
         url := chars.slice(state.s, url_start, url_end);
         if(is_autolink(state.s, url_start, url_end)) {
             full_url := link_url.normalize(url);
@@ -662,10 +662,10 @@ class inline_parser {
     /* ------------------------------------------------------------------ */
 
     /** the end of a comment, processing instruction, declaration or CDATA that starts at `pos`, or -1 */
-    private def scan_special(state: inline_state, pos: _int64) : _int64 {
-        s : _int8[] = state.s;
-        n : _int64 = sizeof(s);
-        start : _int64 = 0;
+    private def scan_special(state: inline_state, pos: long) : long {
+        s : char[] = state.s;
+        n : long = sizeof(s);
+        start : long = 0;
         terminator : string = "";
         if(chars.starts_with(s, pos, n, "<!--", false)) {
             if(chars.starts_with(s, pos + 4, n, ">", false)) { return pos + 5; }
@@ -685,7 +685,7 @@ class inline_parser {
             return -1;
         }
         if(state.skip_html_special) { return -1; }
-        end : _int64 = chars.index_of(s, start, n, terminator);
+        end : long = chars.index_of(s, start, n, terminator);
         if(end < 0) {
             // one flag for all of them: what comes after an unclosed one in this paragraph is text
             state.skip_html_special = true;
@@ -696,11 +696,11 @@ class inline_parser {
 
     private def html_inline(state: inline_state, silent: bool) : bool {
         if(!options.allow_html) { return false; }
-        max : _int64 = state.pos_max;
-        pos : _int64 = state.pos;
+        max : long = state.pos_max;
+        pos : long = state.pos;
         if(state.s[pos] != '<' || pos + 2 >= max) { return false; }
-        end : _int64 = -1;
-        ch : _int64 = state.s[pos + 1];
+        end : long = -1;
+        ch : long = state.s[pos + 1];
         if(ch == '!' || ch == '?') {
             end = scan_special(state, pos);
         } else if(ch == '/' || chars.is_letter(ch)) {
@@ -720,14 +720,14 @@ class inline_parser {
     }
 
     private static def is_link_open(text: string) : bool {
-        s : _int8[] = text.data!!;
-        n : _int64 = sizeof(s);
+        s : char[] = text.data!!;
+        n : long = sizeof(s);
         return n >= 3 && s[0] == '<' && (s[1] | 0x20) == 'a' && (s[2] == '>' || chars.is_js_space(chars.point_at(s, 2, n)));
     }
 
     private static def is_link_close(text: string) : bool {
-        s : _int8[] = text.data!!;
-        n : _int64 = sizeof(s);
+        s : char[] = text.data!!;
+        n : long = sizeof(s);
         if(n < 4 || s[0] != '<' || s[1] != '/' || (s[2] | 0x20) != 'a') { return false; }
         p := html_tags.skip_js_spaces(s, 3, n);
         return p < n && s[p] == '>';
@@ -738,8 +738,8 @@ class inline_parser {
     /* ------------------------------------------------------------------ */
 
     private def entity(state: inline_state, silent: bool) : bool {
-        pos : _int64 = state.pos;
-        max : _int64 = state.pos_max;
+        pos : long = state.pos;
+        max : long = state.pos_max;
         if(state.s[pos] != '&') { return false; }
         if(pos + 1 >= max) { return false; }
         end := chars.entity_end(state.s, pos, max, 31);
@@ -773,18 +773,18 @@ class inline_parser {
     /* ------------------------------------------------------------------ */
 
     private def footnote_inline(state: inline_state, silent: bool) : bool {
-        max : _int64 = state.pos_max;
-        start : _int64 = state.pos;
+        max : long = state.pos_max;
+        start : long = state.pos;
         if(start + 2 >= max) { return false; }
         if(state.s[start] != '^') { return false; }
         if(state.s[start + 1] != '[') { return false; }
-        label_start : _int64 = start + 2;
-        label_end : _int64 = parse_link_label(state, start + 1, false);
+        label_start : long = start + 2;
+        label_end : long = parse_link_label(state, start + 1, false);
         if(label_end < 0) { return false; }
         if(!silent) {
             if(state.env.footnotes == null) { state.env.footnotes = new list<footnote_entry>(); }
             notes := state.env.footnotes!!;
-            footnote_id : _int64 = notes.size();
+            footnote_id : long = notes.size();
             children := new list<token>();
             content := chars.slice(state.s, label_start, label_end);
             parse(content, state.env, children);
@@ -801,13 +801,13 @@ class inline_parser {
     }
 
     private def footnote_ref(state: inline_state, silent: bool) : bool {
-        max : _int64 = state.pos_max;
-        start : _int64 = state.pos;
+        max : long = state.pos_max;
+        start : long = state.pos;
         if(start + 3 > max) { return false; }
         if(state.env.footnote_refs == null) { return false; }
         if(state.s[start] != '[') { return false; }
         if(state.s[start + 1] != '^') { return false; }
-        pos : _int64 = start + 2;
+        pos : long = start + 2;
         while(pos < max) {
             if(state.s[pos] == 0x20) { return false; }
             if(state.s[pos] == 0x0A) { return false; }
@@ -823,13 +823,13 @@ class inline_parser {
         if(!silent) {
             if(state.env.footnotes == null) { state.env.footnotes = new list<footnote_entry>(); }
             notes := state.env.footnotes!!;
-            footnote_id : _int64 = refs.at(":" + label)!!;
+            footnote_id : long = refs.at(":" + label)!!;
             if(footnote_id < 0) {
                 footnote_id = notes.size();
                 notes.add(new footnote_entry(label));
                 refs.put(":" + label, footnote_id);
             }
-            sub_id : _int64 = notes.at(footnote_id).count;
+            sub_id : long = notes.at(footnote_id).count;
             notes.at(footnote_id).count++;
             made := state.push("footnote_ref", "", 0);
             made.meta_id = footnote_id;
@@ -847,14 +847,14 @@ class inline_parser {
 
     /** finds, for every closing delimiter, the opener it belongs to (the specification's algorithm with cmark's bounds) */
     private def process_delimiters(delimiters: list<delimiter>) {
-        max : _int64 = delimiters.size();
+        max : long = delimiters.size();
         if(max == 0) { return; }
         // openers_bottom: for each marker, six lower bounds (can the closer open? x length modulo 3)
-        bottoms := new hash_map<_int64, opener_bounds>();
-        header_idx : _int64 = 0;
-        last_token_idx : _int64 = -2;
-        jumps := new _int64[max];
-        for(closer_idx : _int64 = 0; closer_idx < max; closer_idx++) {
+        bottoms := new hash_map<long, opener_bounds>();
+        header_idx : long = 0;
+        last_token_idx : long = -2;
+        jumps := new long[max];
+        for(closer_idx : long = 0; closer_idx < max; closer_idx++) {
             closer := delimiters.at(closer_idx);
             jumps[closer_idx] = 0;
             // the same run: adjacent tokens with the same marker
@@ -866,10 +866,10 @@ class inline_parser {
             if(!bottoms.contains_key(closer.marker)) {
                 bottoms.put(closer.marker, new opener_bounds());
             }
-            bounds : _int64[] = bottoms.at(closer.marker)!!.lower;
-            min_opener_idx : _int64 = bounds[(closer.open ? 3 : 0) + (closer.length % 3)];
-            opener_idx : _int64 = header_idx - jumps[header_idx] - 1;
-            new_min_opener_idx : _int64 = opener_idx;
+            bounds : long[] = bottoms.at(closer.marker)!!.lower;
+            min_opener_idx : long = bounds[(closer.open ? 3 : 0) + (closer.length % 3)];
+            opener_idx : long = header_idx - jumps[header_idx] - 1;
+            new_min_opener_idx : long = opener_idx;
             while(opener_idx > min_opener_idx) {
                 opener := delimiters.at(opener_idx);
                 if(opener.marker == closer.marker && opener.open && opener.end < 0) {
@@ -883,7 +883,7 @@ class inline_parser {
                         }
                     }
                     if(!is_odd_match) {
-                        last_jump : _int64 = 0;
+                        last_jump : long = 0;
                         if(opener_idx > 0 && !delimiters.at(opener_idx - 1).open) {
                             last_jump = jumps[opener_idx - 1] + 1;
                         }
@@ -907,15 +907,15 @@ class inline_parser {
 
     private def balance_pairs(state: inline_state) {
         process_delimiters(state.delimiters);
-        for(i : _int64 = 0; i < state.tokens_meta.size(); i++) {
+        for(i : long = 0; i < state.tokens_meta.size(); i++) {
             inner := state.tokens_meta.at(i);
             if(inner != null) { process_delimiters(inner!!); }
         }
     }
 
     private def emphasis_pairs(state: inline_state, delimiters: list<delimiter>) {
-        max : _int64 = delimiters.size();
-        i : _int64 = max - 1;
+        max : long = delimiters.size();
+        i : long = max - 1;
         while(i >= 0) {
             start_delim := delimiters.at(i);
             if(start_delim.marker != '_' && start_delim.marker != '*') { i--; continue; }
@@ -951,16 +951,16 @@ class inline_parser {
 
     private def emphasis_post_process(state: inline_state) {
         emphasis_pairs(state, state.delimiters);
-        for(i : _int64 = 0; i < state.tokens_meta.size(); i++) {
+        for(i : long = 0; i < state.tokens_meta.size(); i++) {
             inner := state.tokens_meta.at(i);
             if(inner != null) { emphasis_pairs(state, inner!!); }
         }
     }
 
     private def strikethrough_pairs(state: inline_state, delimiters: list<delimiter>) {
-        lone_markers := new list<_int64>();
-        max : _int64 = delimiters.size();
-        for(i : _int64 = 0; i < max; i++) {
+        lone_markers := new list<long>();
+        max : long = delimiters.size();
+        for(i : long = 0; i < max; i++) {
             start_delim := delimiters.at(i);
             if(start_delim.marker != '~') { continue; }
             if(start_delim.end == -1) { continue; }
@@ -984,8 +984,8 @@ class inline_parser {
         }
         // an odd run "~~~~~" was split as "~" + "~~" + "~~": the lone marker moves after the closing tags
         while(lone_markers.size() > 0) {
-            i : _int64 = lone_markers.pop_last();
-            j : _int64 = i + 1;
+            i : long = lone_markers.pop_last();
+            j : long = i + 1;
             while(j < state.tokens.size() && state.tokens.at(j).kind == "s_close") { j++; }
             j--;
             if(i != j) {
@@ -998,7 +998,7 @@ class inline_parser {
 
     private def strikethrough_post_process(state: inline_state) {
         strikethrough_pairs(state, state.delimiters);
-        for(i : _int64 = 0; i < state.tokens_meta.size(); i++) {
+        for(i : long = 0; i < state.tokens_meta.size(); i++) {
             inner := state.tokens_meta.at(i);
             if(inner != null) { strikethrough_pairs(state, inner!!); }
         }
@@ -1007,10 +1007,10 @@ class inline_parser {
     /** joins adjacent text tokens (the markers that paired with nothing) and recounts the levels */
     private def fragments_join(state: inline_state) {
         tokens := state.tokens;
-        max : _int64 = tokens.size();
-        level : _int64 = 0;
-        last : _int64 = 0;
-        for(curr : _int64 = 0; curr < max; curr++) {
+        max : long = tokens.size();
+        level : long = 0;
+        last : long = 0;
+        for(curr : long = 0; curr < max; curr++) {
             t := tokens.at(curr);
             if(t.nesting < 0) { level--; }
             t.level = level;

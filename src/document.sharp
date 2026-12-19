@@ -87,7 +87,7 @@ class node {
     /** the text of a leaf: words, code, raw HTML */
     content : string = "";
     /** the heading level 1..6 (0 for other nodes) */
-    level : _int64 = 0;
+    level : long = 0;
     /** the info string of a fence ("js", "mermaid title") */
     info : string = "";
     /** where a link points */
@@ -99,7 +99,7 @@ class node {
     /** the alt text of an image */
     alt : string = "";
     /** the number an ordered list starts with (1 when not written) */
-    start : _int64 = 1;
+    start : long = 1;
     /** a list whose items hold no <p>: true for a tight list */
     tight : bool = false;
     /** the markup that made the node: "*", "```", ">", "-" */
@@ -109,9 +109,9 @@ class node {
     /** the token the node came from (the opening one), null for the document */
     token : token? = null;
     /** the first source line (from 0) of a block, or -1 */
-    line_start : _int64 = -1;
+    line_start : long = -1;
     /** the source line after the last of a block, or -1 */
-    line_end : _int64 = -1;
+    line_end : long = -1;
 
     node(kind: string) {
         self->kind = kind;

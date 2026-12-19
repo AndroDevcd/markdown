@@ -35,7 +35,7 @@ class markdown_options {
     /** footnotes: [^1] and [^1]: ..., and inline ^[notes] */
     with_footnotes : bool = false;
     /** how deep blocks and inlines nest before the rest is left as text */
-    max_nesting : _int64 = 20;
+    max_nesting : long = 20;
     private fence_handlers : hash_map<string, (string)(string)> = new hash_map<string, (string)(string)>();
     private any_fence_handler : (string, string)(string)? = null;
 
@@ -74,7 +74,7 @@ class markdown_options {
     def all_extensions() : self { return tables().strikethrough().task_lists().footnotes(); }
 
     /** the blocks and inlines nest at most `depth` deep (20 by default) */
-    def nesting(depth: _int64) : self { max_nesting = depth; return self; }
+    def nesting(depth: long) : self { max_nesting = depth; return self; }
 
     /** a ```lang fence is rendered by `handler`, which gets the code and answers HTML ("" to leave it to the normal rendering) */
     def on_fence(lang: string, handler: (string)(string)) : self {

@@ -12,60 +12,60 @@ import ( std.io )
  */
 class block_state {
     /** the source as bytes */
-    s : _int8[];
+    s : char[];
     /** how many bytes */
-    n : _int64;
+    n : long;
     md : md_parser;
     env : parse_env;
     tokens : list<token>;
     /** where each line begins */
-    b_marks : _int64[];
+    b_marks : long[];
     /** where each line ends (the position of its line end) */
-    e_marks : _int64[];
+    e_marks : long[];
     /** the position of the first character that is not a space or tab, counted from the line's start */
-    t_shift : _int64[];
+    t_shift : long[];
     /** the indent of each line, tabs expanded */
-    s_count : _int64[];
+    s_count : long[];
     /** virtual spaces in front of a line whose start was moved (block quotes) */
-    bs_count : _int64[];
+    bs_count : long[];
     /** the indent the content of the current block must have */
-    blk_indent : _int64 = 0;
+    blk_indent : long = 0;
     /** the line the parser is at */
-    line : _int64 = 0;
+    line : long = 0;
     /** the number of lines */
-    line_max : _int64 = 0;
+    line_max : long = 0;
     /** no empty line was seen before the current block (lists use it) */
     tight : bool = false;
     /** the indent of the list being parsed, -1 outside a list */
-    list_indent : _int64 = -1;
+    list_indent : long = -1;
     /** "root", "blockquote", "list", "paragraph", "reference", "table", "footnote" */
     parent_type : string = "root";
     /** the nesting depth */
-    level : _int64 = 0;
+    level : long = 0;
 
-    block_state(src: _int8[], md: md_parser, env: parse_env, tokens: list<token>) {
+    block_state(src: char[], md: md_parser, env: parse_env, tokens: list<token>) {
         self->s = src;
         self->n = sizeof(src);
         self->md = md;
         self->env = env;
         self->tokens = tokens;
-        count : _int64 = 0;
-        for(i : _int64 = 0; i < n; i++) {
+        count : long = 0;
+        for(i : long = 0; i < n; i++) {
             if(s[i] == 0x0A || i == n - 1) { count++; }
         }
-        b_marks = new _int64[count + 1];
-        e_marks = new _int64[count + 1];
-        t_shift = new _int64[count + 1];
-        s_count = new _int64[count + 1];
-        bs_count = new _int64[count + 1];
-        start : _int64 = 0;
-        indent : _int64 = 0;
-        offset : _int64 = 0;
+        b_marks = new long[count + 1];
+        e_marks = new long[count + 1];
+        t_shift = new long[count + 1];
+        s_count = new long[count + 1];
+        bs_count = new long[count + 1];
+        start : long = 0;
+        indent : long = 0;
+        offset : long = 0;
         indent_found : bool = false;
-        at : _int64 = 0;
-        pos : _int64 = 0;
+        at : long = 0;
+        pos : long = 0;
         while(pos < n) {
-            ch : _int64 = s[pos];
+            ch : long = s[pos];
             if(!indent_found) {
                 if(ch == 0x20 || ch == 0x09) {
                     indent++;
@@ -105,7 +105,7 @@ class block_state {
     }
 
     /** adds a block token and keeps the level */
-    def push(kind: string, tag: string, nesting: _int64) : token {
+    def push(kind: string, tag: string, nesting: long) : token {
         made := new token(kind, tag, nesting);
         made.block = true;
         if(nesting < 0) { level--; }
@@ -116,13 +116,13 @@ class block_state {
     }
 
     /** true when the line has nothing but spaces and tabs */
-    def is_empty(at: _int64) : bool {
+    def is_empty(at: long) : bool {
         return b_marks[at] + t_shift[at] >= e_marks[at];
     }
 
     /** the first line from `from` that is not empty (or line_max) */
-    def skip_empty_lines(from: _int64) : _int64 {
-        f : _int64 = from;
+    def skip_empty_lines(from: long) : long {
+        f : long = from;
         while(f < line_max) {
             if(b_marks[f] + t_shift[f] < e_marks[f]) { break; }
             f++;
@@ -131,15 +131,15 @@ class block_state {
     }
 
     /** the first position from `pos` that is not a space or tab */
-    def skip_spaces(pos: _int64) : _int64 {
-        p : _int64 = pos;
+    def skip_spaces(pos: long) : long {
+        p : long = pos;
         while(p < n && (s[p] == 0x20 || s[p] == 0x09)) { p++; }
         return p;
     }
 
     /** backwards from `pos`: the position after the last character that is not a space or tab, not below `min` */
-    def skip_spaces_back(pos: _int64, min: _int64) : _int64 {
-        p : _int64 = pos;
+    def skip_spaces_back(pos: long, min: long) : long {
+        p : long = pos;
         if(p <= min) { return p; }
         while(p > min) {
             p--;
@@ -149,15 +149,15 @@ class block_state {
     }
 
     /** the first position from `pos` whose byte is not `code` */
-    def skip_chars(pos: _int64, code: _int64) : _int64 {
-        p : _int64 = pos;
+    def skip_chars(pos: long, code: long) : long {
+        p : long = pos;
         while(p < n && s[p] == code) { p++; }
         return p;
     }
 
     /** backwards from `pos`: the position after the last byte that is not `code`, not below `min` */
-    def skip_chars_back(pos: _int64, code: _int64, min: _int64) : _int64 {
-        p : _int64 = pos;
+    def skip_chars_back(pos: long, code: long, min: long) : long {
+        p : long = pos;
         if(p <= min) { return p; }
         while(p > min) {
             p--;
@@ -167,14 +167,14 @@ class block_state {
     }
 
     /** the text of the lines begin .. end - 1 with `indent` columns taken off each, the last line end kept when `keep_last_lf` */
-    def get_lines(begin: _int64, end: _int64, indent: _int64, keep_last_lf: bool) : string {
+    def get_lines(begin: long, end: long, indent: long, keep_last_lf: bool) : string {
         if(begin >= end) { return ""; }
         buf := new char_buffer(128);
-        for(at : _int64 = begin; at < end; at++) {
-            line_indent : _int64 = 0;
-            line_start : _int64 = b_marks[at];
-            first : _int64 = line_start;
-            last : _int64 = 0;
+        for(at : long = begin; at < end; at++) {
+            line_indent : long = 0;
+            line_start : long = b_marks[at];
+            first : long = line_start;
+            last : long = 0;
             if(at + 1 < end || keep_last_lf) {
                 last = e_marks[at] + 1;
             } else {
@@ -182,7 +182,7 @@ class block_state {
             }
             if(last > n) { last = n; }
             while(first < last && line_indent < indent) {
-                ch : _int64 = s[first];
+                ch : long = s[first];
                 if(ch == 0x20 || ch == 0x09) {
                     if(ch == 0x09) {
                         line_indent += 4 - (line_indent + bs_count[at]) % 4;
@@ -207,7 +207,7 @@ class block_state {
     }
 
     /** the byte at `pos`, or -1 past the end */
-    def at(pos: _int64) : _int64 {
+    def at(pos: long) : long {
         if(pos >= n || pos < 0) { return -1; }
         return s[pos];
     }
@@ -227,7 +227,7 @@ class link_reference {
 /** one footnote while a document is parsed: its label (or "" for an inline note), how often it was referred to, and for an inline note its tokens */
 class footnote_entry {
     label : string;
-    count : _int64 = 0;
+    count : long = 0;
     content : string = "";
     tokens : list<token>? = null;
 
@@ -241,7 +241,7 @@ class parse_env {
     /** the reference definitions, by normalized label */
     references : hash_map<string, link_reference> = new hash_map<string, link_reference>();
     /** a footnote label (as written, with ":" in front) -> its number in `footnotes`, or -1 when defined but not yet referred to */
-    footnote_refs : hash_map<string, _int64>? = null;
+    footnote_refs : hash_map<string, long>? = null;
     /** the footnotes in the order of their first reference */
     footnotes : list<footnote_entry>? = null;
     /** the parser this document is parsed by (set by it) */

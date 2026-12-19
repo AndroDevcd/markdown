@@ -16,60 +16,60 @@ import ( std.io, std.text )
  */
 class chars {
     /** the replacement character U+FFFD as text */
-    static const replacement : string = new string(new _int8[] { -17, -65, -67 }, 0, 3);
+    static const replacement : string = new string(new char[] { -17, -65, -67 }, 0, 3);
 
     /** true for a space or a tab */
-    static def is_space(ch: _int64) : bool {
+    static def is_space(ch: long) : bool {
         return ch == 0x20 || ch == 0x09;
     }
 
     /** true for the white space Markdown knows: the Zs category and \t \n \v \f \r */
-    static def is_white_space(point: _int64) : bool {
+    static def is_white_space(point: long) : bool {
         if(point >= 0x2000 && point <= 0x200A) { return true; }
         return point == 0x09 || point == 0x0A || point == 0x0B || point == 0x0C || point == 0x0D || point == 0x20
             || point == 0xA0 || point == 0x1680 || point == 0x202F || point == 0x205F || point == 0x3000;
     }
 
     /** true for what a regular expression's \s matches in JavaScript: is_white_space plus U+2028, U+2029 and U+FEFF */
-    static def is_js_space(point: _int64) : bool {
+    static def is_js_space(point: long) : bool {
         return is_white_space(point) || point == 0x2028 || point == 0x2029 || point == 0xFEFF;
     }
 
     /** true for the ASCII punctuation of the CommonMark specification */
-    static def is_md_ascii_punct(ch: _int64) : bool {
+    static def is_md_ascii_punct(ch: long) : bool {
         return (ch >= 0x21 && ch <= 0x2F) || (ch >= 0x3A && ch <= 0x40) || (ch >= 0x5B && ch <= 0x60) || (ch >= 0x7B && ch <= 0x7E);
     }
 
     /** true for a Unicode punctuation (P) or symbol (S) character */
-    static def is_punct(point: _int64) : bool {
+    static def is_punct(point: long) : bool {
         if(point < 0x80) { return is_md_ascii_punct(point); }
         return unicode.is_punctuation(point) || unicode.is_symbol(point);
     }
 
     /** the code point whose first byte is at `pos` (U+FFFD for an ill-formed sequence); `width` tells how many bytes it took */
-    static def point_at(s: _int8[], pos: _int64, max: _int64) : _int64 {
-        b0 : _int64 = s[pos] & 255;
+    static def point_at(s: char[], pos: long, max: long) : long {
+        b0 : long = s[pos] & 255;
         if(b0 < 0x80) { return b0; }
         if(b0 >= 0xC2 && b0 <= 0xDF && pos + 1 < max) {
-            b1 : _int64 = s[pos + 1] & 255;
+            b1 : long = s[pos + 1] & 255;
             if((b1 & 0xC0) == 0x80) { return ((b0 & 0x1F) << 6) | (b1 & 0x3F); }
             return 0xFFFD;
         }
         if(b0 >= 0xE0 && b0 <= 0xEF && pos + 2 < max) {
-            b1 : _int64 = s[pos + 1] & 255;
-            b2 : _int64 = s[pos + 2] & 255;
+            b1 : long = s[pos + 1] & 255;
+            b2 : long = s[pos + 2] & 255;
             if((b1 & 0xC0) == 0x80 && (b2 & 0xC0) == 0x80) {
-                point : _int64 = ((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F);
+                point : long = ((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F);
                 if(point >= 0x800 && (point < 0xD800 || point > 0xDFFF)) { return point; }
             }
             return 0xFFFD;
         }
         if(b0 >= 0xF0 && b0 <= 0xF4 && pos + 3 < max) {
-            b1 : _int64 = s[pos + 1] & 255;
-            b2 : _int64 = s[pos + 2] & 255;
-            b3 : _int64 = s[pos + 3] & 255;
+            b1 : long = s[pos + 1] & 255;
+            b2 : long = s[pos + 2] & 255;
+            b3 : long = s[pos + 3] & 255;
             if((b1 & 0xC0) == 0x80 && (b2 & 0xC0) == 0x80 && (b3 & 0xC0) == 0x80) {
-                point : _int64 = ((b0 & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F);
+                point : long = ((b0 & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F);
                 if(point >= 0x10000 && point <= 0x10FFFF) { return point; }
             }
             return 0xFFFD;
@@ -78,8 +78,8 @@ class chars {
     }
 
     /** how many bytes the code point starting at `pos` takes (1 for an ill-formed start) */
-    static def width_at(s: _int8[], pos: _int64, max: _int64) : _int64 {
-        b0 : _int64 = s[pos] & 255;
+    static def width_at(s: char[], pos: long, max: long) : long {
+        b0 : long = s[pos] & 255;
         if(b0 < 0x80) { return 1; }
         if(b0 >= 0xC2 && b0 <= 0xDF && pos + 1 < max && (s[pos + 1] & 0xC0) == 0x80) { return 2; }
         if(b0 >= 0xE0 && b0 <= 0xEF && pos + 2 < max && (s[pos + 1] & 0xC0) == 0x80 && (s[pos + 2] & 0xC0) == 0x80) { return 3; }
@@ -88,11 +88,11 @@ class chars {
     }
 
     /** the code point that ends right before `pos` (U+FFFD when the bytes before it are ill-formed) */
-    static def point_before(s: _int8[], pos: _int64, min: _int64) : _int64 {
+    static def point_before(s: char[], pos: long, min: long) : long {
         if(pos <= min) { return 0x20; }
-        last : _int64 = s[pos - 1] & 255;
+        last : long = s[pos - 1] & 255;
         if(last < 0x80) { return last; }
-        start : _int64 = pos - 1;
+        start : long = pos - 1;
         while(start > min && pos - start < 4 && (s[start] & 0xC0) == 0x80) { start--; }
         if((s[start] & 0xC0) == 0x80) { return 0xFFFD; }
         point := point_at(s, start, pos);
@@ -101,7 +101,7 @@ class chars {
     }
 
     /** writes the code point `point` as UTF-8 into `buf` */
-    static def append_point(buf: char_buffer, point: _int64) {
+    static def append_point(buf: char_buffer, point: long) {
         if(point < 0x80) {
             buf.append_char(point);
         } else if(point < 0x800) {
@@ -120,14 +120,14 @@ class chars {
     }
 
     /** the code point `point` as text */
-    static def from_point(point: _int64) : string {
+    static def from_point(point: long) : string {
         buf := new char_buffer(4);
         append_point(buf, point);
         return buf.build();
     }
 
     /** true when a numeric character reference may stand for `code` (no surrogates, controls, non-characters, nothing above U+10FFFF) */
-    static def is_valid_entity_code(c: _int64) : bool {
+    static def is_valid_entity_code(c: long) : bool {
         if(c >= 0xD800 && c <= 0xDFFF) { return false; }
         if(c >= 0xFDD0 && c <= 0xFDEF) { return false; }
         if((c & 0xFFFF) == 0xFFFF || (c & 0xFFFF) == 0xFFFE) { return false; }
@@ -140,45 +140,45 @@ class chars {
     }
 
     /** true for an ASCII letter */
-    static def is_letter(ch: _int64) : bool {
-        lc : _int64 = ch | 0x20;
+    static def is_letter(ch: long) : bool {
+        lc : long = ch | 0x20;
         return lc >= 0x61 && lc <= 0x7A;
     }
 
     /** true for an ASCII digit */
-    static def is_digit(ch: _int64) : bool {
+    static def is_digit(ch: long) : bool {
         return ch >= 0x30 && ch <= 0x39;
     }
 
     /** true for an ASCII letter or digit */
-    static def is_alnum(ch: _int64) : bool {
+    static def is_alnum(ch: long) : bool {
         return is_letter(ch) || is_digit(ch);
     }
 
     /** true for a hexadecimal digit */
-    static def is_hex(ch: _int64) : bool {
+    static def is_hex(ch: long) : bool {
         return is_digit(ch) || ((ch | 0x20) >= 0x61 && (ch | 0x20) <= 0x66);
     }
 
     /** the value of a hexadecimal digit */
-    static def hex_value(ch: _int64) : _int64 {
+    static def hex_value(ch: long) : long {
         if(is_digit(ch)) { return ch - 0x30; }
         return (ch | 0x20) - 0x61 + 10;
     }
 
     /** `text` with & < > " written as character references */
     static def escape_html(text: string) : string {
-        s : _int8[] = text.data!!;
-        n : _int64 = sizeof(s);
+        s : char[] = text.data!!;
+        n : long = sizeof(s);
         needs : bool = false;
-        for(i : _int64 = 0; i < n; i++) {
-            c : _int64 = s[i];
+        for(i : long = 0; i < n; i++) {
+            c : long = s[i];
             if(c == '&' || c == '<' || c == '>' || c == '"') { needs = true; break; }
         }
         if(!needs) { return text; }
         buf := new char_buffer(n + 16);
-        for(i : _int64 = 0; i < n; i++) {
-            c : _int64 = s[i];
+        for(i : long = 0; i < n; i++) {
+            c : long = s[i];
             if(c == '&') { buf.append("&amp;"); }
             else if(c == '<') { buf.append("&lt;"); }
             else if(c == '>') { buf.append("&gt;"); }
@@ -201,12 +201,12 @@ class chars {
     }
 
     private static def unescape(text: string, entities: bool) : string {
-        s : _int8[] = text.data!!;
-        n : _int64 = sizeof(s);
+        s : char[] = text.data!!;
+        n : long = sizeof(s);
         buf := new char_buffer(n);
-        i : _int64 = 0;
+        i : long = 0;
         while(i < n) {
-            c : _int64 = s[i];
+            c : long = s[i];
             if(c == '\\' && i + 1 < n && is_md_ascii_punct(s[i + 1])) {
                 buf.append_char(s[i + 1]);
                 i += 2;
@@ -235,11 +235,11 @@ class chars {
      * The position after the ";" of a character reference that starts at `pos` and whose name has at most
      * `max_name` characters after the "&" (`&name;` or `&#...;`: a letter or "#" then letters and digits), or -1.
      */
-    static def entity_end(s: _int8[], pos: _int64, max: _int64, max_name: _int64) : _int64 {
+    static def entity_end(s: char[], pos: long, max: long, max_name: long) : long {
         if(pos + 2 >= max || s[pos] != '&') { return -1; }
-        first : _int64 = s[pos + 1];
+        first : long = s[pos + 1];
         if(first != '#' && !is_letter(first)) { return -1; }
-        p : _int64 = pos + 2;
+        p : long = pos + 2;
         while(p < max && is_alnum(s[p]) && p - pos - 1 < max_name) { p++; }
         if(p - pos - 1 < 2) { return -1; }
         if(p >= max || s[p] != ';') { return -1; }
@@ -252,17 +252,17 @@ class chars {
      * gives U+FFFD instead of null; the digits are limited to 7 (6 for hexadecimal) then, as markdown-it does
      * inline, and to 8 otherwise).
      */
-    static def decode_entity(s: _int8[], pos: _int64, end: _int64, replace_bad: bool) : string? {
+    static def decode_entity(s: char[], pos: long, end: long, replace_bad: bool) : string? {
         if(s[pos + 1] == '#') {
             hex : bool = (s[pos + 2] | 0x20) == 'x';
-            start : _int64 = hex ? pos + 3 : pos + 2;
-            digits : _int64 = end - 1 - start;
+            start : long = hex ? pos + 3 : pos + 2;
+            digits : long = end - 1 - start;
             if(digits < 1) { return null; }
-            limit : _int64 = replace_bad ? (hex ? 6 : 7) : 8;
+            limit : long = replace_bad ? (hex ? 6 : 7) : 8;
             if(digits > limit) { return null; }
-            code : _int64 = 0;
-            for(i : _int64 = start; i < end - 1; i++) {
-                c : _int64 = s[i];
+            code : long = 0;
+            for(i : long = start; i < end - 1; i++) {
+                c : long = s[i];
                 if(hex) {
                     if(!is_hex(c)) { return null; }
                     code = code * 16 + hex_value(c);
@@ -281,35 +281,35 @@ class chars {
 
     /** `text` without the spaces, tabs and line ends at its ends (Unicode spaces stay) */
     static def ascii_trim(text: string) : string {
-        s : _int8[] = text.data!!;
-        n : _int64 = sizeof(s);
-        start : _int64 = 0;
+        s : char[] = text.data!!;
+        n : long = sizeof(s);
+        start : long = 0;
         while(start < n && is_trimmable(s[start])) { start++; }
-        end : _int64 = n;
+        end : long = n;
         while(end > start && is_trimmable(s[end - 1])) { end--; }
         if(start == 0 && end == n) { return text; }
         return new string(s, start, end);
     }
 
-    private static def is_trimmable(c: _int64) : bool {
+    private static def is_trimmable(c: long) : bool {
         return c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D;
     }
 
     /** `text` without JavaScript's white space (\s) at its ends: what String.prototype.trim removes */
     static def js_trim(text: string) : string {
-        s : _int8[] = text.data!!;
-        n : _int64 = sizeof(s);
-        start : _int64 = 0;
+        s : char[] = text.data!!;
+        n : long = sizeof(s);
+        start : long = 0;
         while(start < n) {
             w := width_at(s, start, n);
             if(!is_js_space(point_at(s, start, n))) { break; }
             start += w;
         }
-        end : _int64 = n;
+        end : long = n;
         while(end > start) {
             p := point_before(s, end, start);
             if(!is_js_space(p)) { break; }
-            w : _int64 = 1;
+            w : long = 1;
             if(p >= 0x80) { w = sizeof(from_point(p).data); }
             end -= w;
         }
@@ -322,10 +322,10 @@ class chars {
      * JavaScript's toLowerCase().toUpperCase() does it ("Foo  Bar" and "FOO BAR" and "foo bar" are the same).
      */
     static def normalize_reference(text: string) : string {
-        s : _int8[] = text.data!!;
-        n : _int64 = sizeof(s);
+        s : char[] = text.data!!;
+        n : long = sizeof(s);
         buf := new char_buffer(n);
-        pos : _int64 = 0;
+        pos : long = 0;
         pending_space : bool = false;
         any : bool = false;
         while(pos < n) {
@@ -345,14 +345,14 @@ class chars {
     }
 
     /** appends the upper case of the lower case of `point` (full mappings for the few that have them) */
-    private static def fold_point(buf: char_buffer, point: _int64) {
+    private static def fold_point(buf: char_buffer, point: long) {
         if(point < 0x80) {
             if(point >= 0x61 && point <= 0x7A) { buf.append_char(point - 32); } else { buf.append_char(point); }
             return;
         }
         // lower case first: the full mappings that differ from the simple one
         if(point == 0x130) { buf.append("I"); append_point(buf, 0x307); return; }
-        lower : _int64 = unicode.to_lower(point);
+        lower : long = unicode.to_lower(point);
         // then upper case: the full mappings that differ from the simple one
         if(lower == 0xDF || lower == 0x1E9E) { buf.append("SS"); return; }
         if(lower == 0x149) { append_point(buf, 0x2BC); buf.append("N"); return; }
@@ -380,13 +380,13 @@ class chars {
     }
 
     /** true when the bytes s[pos ..] start with `what` (ASCII, case-insensitive when `fold`) */
-    static def starts_with(s: _int8[], pos: _int64, max: _int64, what: string, fold: bool) : bool {
-        w : _int8[] = what.data!!;
-        k : _int64 = sizeof(w);
+    static def starts_with(s: char[], pos: long, max: long, what: string, fold: bool) : bool {
+        w : char[] = what.data!!;
+        k : long = sizeof(w);
         if(pos + k > max) { return false; }
-        for(i : _int64 = 0; i < k; i++) {
-            a : _int64 = s[pos + i];
-            b : _int64 = w[i];
+        for(i : long = 0; i < k; i++) {
+            a : long = s[pos + i];
+            b : long = w[i];
             if(fold) {
                 if(is_letter(a)) { a = a | 0x20; }
                 if(is_letter(b)) { b = b | 0x20; }
@@ -397,15 +397,15 @@ class chars {
     }
 
     /** the position where `what` starts in s[from .. max - 1], or -1 */
-    static def index_of(s: _int8[], from: _int64, max: _int64, what: string) : _int64 {
-        w : _int8[] = what.data!!;
-        k : _int64 = sizeof(w);
+    static def index_of(s: char[], from: long, max: long, what: string) : long {
+        w : char[] = what.data!!;
+        k : long = sizeof(w);
         if(k == 0) { return from; }
-        first : _int64 = w[0];
-        for(i : _int64 = from; i + k <= max; i++) {
+        first : long = w[0];
+        for(i : long = from; i + k <= max; i++) {
             if(s[i] != first) { continue; }
             same : bool = true;
-            for(j : _int64 = 1; j < k; j++) {
+            for(j : long = 1; j < k; j++) {
                 if(s[i + j] != w[j]) { same = false; break; }
             }
             if(same) { return i; }
@@ -414,37 +414,37 @@ class chars {
     }
 
     /** the position of the byte `ch` in s[from .. max - 1], or -1 */
-    static def index_of_char(s: _int8[], from: _int64, max: _int64, ch: _int64) : _int64 {
-        for(i : _int64 = from; i < max; i++) {
+    static def index_of_char(s: char[], from: long, max: long, ch: long) : long {
+        for(i : long = from; i < max; i++) {
             if(s[i] == ch) { return i; }
         }
         return -1;
     }
 
     /** `count` times the character `ch` */
-    static def repeat(ch: _int64, count: _int64) : string {
+    static def repeat(ch: long, count: long) : string {
         buf := new char_buffer(count);
         buf.append_repeated(ch, count);
         return buf.build();
     }
 
     /** the bytes s[start .. end - 1] as text ("" when end <= start) */
-    static def slice(s: _int8[], start: _int64, end: _int64) : string {
+    static def slice(s: char[], start: long, end: long) : string {
         if(end <= start) { return ""; }
         return new string(s, start, end);
     }
 
     /** the decimal number `value` as text */
-    static def number(value: _int64) : string {
+    static def number(value: long) : string {
         return io_strings.int_to_string(value);
     }
 
     /** how many code points `text` has */
-    static def count_points(text: string) : _int64 {
-        s : _int8[] = text.data!!;
-        n : _int64 = sizeof(s);
-        count : _int64 = 0;
-        for(i : _int64 = 0; i < n; i++) {
+    static def count_points(text: string) : long {
+        s : char[] = text.data!!;
+        n : long = sizeof(s);
+        count : long = 0;
+        for(i : long = 0; i < n; i++) {
             if((s[i] & 0xC0) != 0x80) { count++; }
         }
         return count;
@@ -452,11 +452,11 @@ class chars {
 
     /** `text` in lower case (ASCII letters only) */
     static def ascii_lower(text: string) : string {
-        s : _int8[] = text.data!!;
-        n : _int64 = sizeof(s);
+        s : char[] = text.data!!;
+        n : long = sizeof(s);
         buf := new char_buffer(n);
-        for(i : _int64 = 0; i < n; i++) {
-            c : _int64 = s[i];
+        for(i : long = 0; i < n; i++) {
+            c : long = s[i];
             if(c >= 0x41 && c <= 0x5A) { buf.append_char(c + 32); } else { buf.append_char(c); }
         }
         return buf.build();

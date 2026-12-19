@@ -8,43 +8,43 @@ import ( std.io )
  * cache of where a skipped token ended (links scan their label twice). markdown-it's StateInline.
  */
 class inline_state {
-    s : _int8[];
+    s : char[];
     md : md_parser;
     env : parse_env;
     tokens : list<token>;
     /** for each token: the delimiters that belong inside it (null for a token that opens nothing) */
     tokens_meta : list<list<delimiter>?>;
-    pos : _int64 = 0;
-    pos_max : _int64;
-    level : _int64 = 0;
+    pos : long = 0;
+    pos_max : long;
+    level : long = 0;
     pending : char_buffer = new char_buffer(32);
-    pending_level : _int64 = 0;
+    pending_level : long = 0;
     /** start -> end of a token skipped from there (-1: not yet known) */
-    cache : _int64[];
+    cache : long[];
     /** backtick run length -> position of the last run of that length, -1 when none; built on first use */
-    backticks : _int64[]? = null;
+    backticks : long[]? = null;
     /** a comment, processing instruction, declaration or CDATA without an end was seen: no more scans for those */
     skip_html_special : bool = false;
     /** how deep inside links we are (markdown-it's linkLevel) */
-    link_level : _int64 = 0;
+    link_level : long = 0;
     /** the delimiter runs of the current tag */
     delimiters : list<delimiter> = new list<delimiter>();
     private prev_delimiters : list<list<delimiter> > = new list<list<delimiter> >();
 
-    inline_state(src: _int8[], md: md_parser, env: parse_env, out_tokens: list<token>) {
+    inline_state(src: char[], md: md_parser, env: parse_env, out_tokens: list<token>) {
         self->s = src;
         self->md = md;
         self->env = env;
         self->tokens = out_tokens;
         self->tokens_meta = new list<list<delimiter>?>();
-        for(i : _int64 = 0; i < out_tokens.size(); i++) { tokens_meta.add(null); }
+        for(i : long = 0; i < out_tokens.size(); i++) { tokens_meta.add(null); }
         pos_max = sizeof(src);
-        cache = new _int64[pos_max + 1];
-        for(i : _int64 = 0; i <= pos_max; i++) { cache[i] = -1; }
+        cache = new long[pos_max + 1];
+        for(i : long = 0; i <= pos_max; i++) { cache[i] = -1; }
     }
 
     /** the byte at `pos`, or -1 outside */
-    def at(p: _int64) : _int64 {
+    def at(p: long) : long {
         if(p < 0 || p >= sizeof(s)) { return -1; }
         return s[p];
     }
@@ -61,7 +61,7 @@ class inline_state {
     }
 
     /** adds a token (after the pending text, if any) and keeps the level and the delimiter lists */
-    def push(kind: string, tag: string, nesting: _int64) : token {
+    def push(kind: string, tag: string, nesting: long) : token {
         if(pending.length() > 0) {
             push_pending();
         }
@@ -88,15 +88,15 @@ class inline_state {
      * Looks at the run of `marker` characters at `start` and says whether it can open and close emphasis
      * (left- and right-flanking by the characters around it); `can_split_word` is true for "*", false for "_".
      */
-    def scan_delims(start: _int64, can_split_word: bool) : scanned_delims {
-        max : _int64 = pos_max;
-        marker : _int64 = s[start];
-        last_char : _int64 = 0x20;
+    def scan_delims(start: long, can_split_word: bool) : scanned_delims {
+        max : long = pos_max;
+        marker : long = s[start];
+        last_char : long = 0x20;
         if(start > 0) { last_char = chars.point_before(s, start, 0); }
-        p : _int64 = start;
+        p : long = start;
         while(p < max && s[p] == marker) { p++; }
-        count : _int64 = p - start;
-        next_char : _int64 = 0x20;
+        count : long = p - start;
+        next_char : long = 0x20;
         if(p < max) { next_char = chars.point_at(s, p, max); }
         is_last_punct : bool = chars.is_md_ascii_punct(last_char) || chars.is_punct(last_char);
         is_next_punct : bool = chars.is_md_ascii_punct(next_char) || chars.is_punct(next_char);
@@ -116,28 +116,28 @@ class inline_state {
 class scanned_delims {
     can_open : bool = false;
     can_close : bool = false;
-    length : _int64 = 0;
+    length : long = 0;
 }
 
 /** for one marker: the lowest opener still worth looking at, by whether the closer can open (x3) and its length modulo 3 */
 class opener_bounds {
-    lower : _int64[] = new _int64[] { -1, -1, -1, -1, -1, -1 };
+    lower : long[] = new long[] { -1, -1, -1, -1, -1, -1 };
 }
 
 /** one emphasis-like marker while the pairs are matched */
 class delimiter {
     /** the marker character */
-    marker : _int64;
+    marker : long;
     /** how long the run of markers was (0 for strikethrough: no rule of three) */
-    length : _int64;
+    length : long;
     /** the token that holds this marker */
-    token : _int64;
+    token : long;
     /** the delimiter this one opens, once matched; -1 before */
-    end : _int64 = -1;
+    end : long = -1;
     open : bool;
     close : bool;
 
-    delimiter(marker: _int64, length: _int64, token: _int64, open: bool, close: bool) {
+    delimiter(marker: long, length: long, token: long, open: bool, close: bool) {
         self->marker = marker;
         self->length = length;
         self->token = token;

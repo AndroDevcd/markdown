@@ -32,7 +32,7 @@ class md_parser {
         env := new parse_env();
         env.parser = self;
         tokens := new list<token>();
-        src : _int8[] = normalize(text);
+        src : char[] = normalize(text);
         if(sizeof(src) > 0) {
             state := new block_state(src, self, env, tokens);
             blocks.tokenize(state, state.line, state.line_max);
@@ -66,17 +66,17 @@ class md_parser {
     }
 
     /** every \r\n and \r a \n, every NUL the replacement character */
-    private static def normalize(text: string) : _int8[] {
-        raw : _int8[] = text.data!!;
-        n : _int64 = sizeof(raw);
+    private static def normalize(text: string) : char[] {
+        raw : char[] = text.data!!;
+        n : long = sizeof(raw);
         needs : bool = false;
-        for(i : _int64 = 0; i < n; i++) {
+        for(i : long = 0; i < n; i++) {
             if(raw[i] == 0x0D || raw[i] == 0) { needs = true; break; }
         }
         if(!needs) { return raw; }
         buf := new char_buffer(n + 8);
-        for(i : _int64 = 0; i < n; i++) {
-            c : _int64 = raw[i];
+        for(i : long = 0; i < n; i++) {
+            c : long = raw[i];
             if(c == 0x0D) {
                 buf.append_char(0x0A);
                 if(i + 1 < n && raw[i + 1] == 0x0A) { i++; }
@@ -91,8 +91,8 @@ class md_parser {
 
     /** the reference_definition tokens leave the stream (they rendered to nothing anyway) */
     private static def strip_references(tokens: list<token>) {
-        last : _int64 = 0;
-        for(curr : _int64 = 0; curr < tokens.size(); curr++) {
+        last : long = 0;
+        for(curr : long = 0; curr < tokens.size(); curr++) {
             t := tokens.at(curr);
             if(t.kind == "reference_definition") { continue; }
             if(curr != last) { tokens.put(last, t); }
@@ -122,9 +122,9 @@ class md_parser {
     }
 
     private static def join_text(tokens: list<token>) {
-        max : _int64 = tokens.size();
-        last : _int64 = 0;
-        for(curr : _int64 = 0; curr < max; curr++) {
+        max : long = tokens.size();
+        last : long = 0;
+        for(curr : long = 0; curr < max; curr++) {
             t := tokens.at(curr);
             if(t.kind == "text" && curr + 1 < max && tokens.at(curr + 1).kind == "text") {
                 tokens.at(curr + 1).content = t.content + tokens.at(curr + 1).content;
@@ -164,7 +164,7 @@ class md_parser {
         if(env.footnotes == null) { return kept; }
         notes := env.footnotes!!;
         kept.add(new token("footnote_block_open", "", 1));
-        for(i : _int64 = 0; i < notes.size(); i++) {
+        for(i : long = 0; i < notes.size(); i++) {
             note := notes.at(i);
             token_fo := new token("footnote_open", "", 1);
             token_fo.meta_id = i;
@@ -193,8 +193,8 @@ class md_parser {
             if(kept.last().kind == "paragraph_close") {
                 last_paragraph = kept.pop_last();
             }
-            t : _int64 = note.count > 0 ? note.count : 1;
-            for(j : _int64 = 0; j < t; j++) {
+            t : long = note.count > 0 ? note.count : 1;
+            for(j : long = 0; j < t; j++) {
                 token_a := new token("footnote_anchor", "", 0);
                 token_a.meta_id = i;
                 token_a.meta_sub_id = j;
@@ -213,7 +213,7 @@ class md_parser {
     /* ------------------------------------------------------------------ */
 
     private static def task_lists(tokens: list<token>) {
-        for(i : _int64 = 2; i < tokens.size(); i++) {
+        for(i : long = 2; i < tokens.size(); i++) {
             if(is_todo_item(tokens, i)) {
                 todoify(tokens.at(i));
                 tokens.at(i - 2).set_attribute("class", "task-list-item");
@@ -223,15 +223,15 @@ class md_parser {
         }
     }
 
-    private static def parent_token(tokens: list<token>, index: _int64) : _int64 {
-        target_level : _int64 = tokens.at(index).level - 1;
-        for(i : _int64 = index - 1; i >= 0; i--) {
+    private static def parent_token(tokens: list<token>, index: long) : long {
+        target_level : long = tokens.at(index).level - 1;
+        for(i : long = index - 1; i >= 0; i--) {
             if(tokens.at(i).level == target_level) { return i; }
         }
         return -1;
     }
 
-    private static def is_todo_item(tokens: list<token>, index: _int64) : bool {
+    private static def is_todo_item(tokens: list<token>, index: long) : bool {
         t := tokens.at(index);
         return t.kind == "inline" && tokens.at(index - 1).kind == "paragraph_open" && tokens.at(index - 2).kind == "list_item_open"
             && starts_with_todo(t.content);
